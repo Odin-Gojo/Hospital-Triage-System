@@ -12,7 +12,7 @@ const doctorScheduleSchema = new Schema(
       index: true
     },
     dayOfWeek: {
-      type: String, // 'Monday', 'Tuesday', etc.
+      type: Schema.Types.Mixed, // string ('Monday') or number (1)
       required: true
     },
     startTime: {
@@ -27,9 +27,17 @@ const doctorScheduleSchema = new Schema(
       type: Number,
       default: 15
     },
+    slotIntervalMinutes: {
+      type: Number,
+      default: 15
+    },
     maxTokens: {
       type: Number,
-      default: 25
+      default: 40
+    },
+    maxTokensPerDay: {
+      type: Number,
+      default: 40
     },
     isAvailable: {
       type: Boolean,
@@ -43,6 +51,11 @@ const doctorScheduleSchema = new Schema(
       transform: (doc, ret) => {
         delete ret.__v;
         ret.id = ret._id.toString();
+        ret.doctorId = ret.doctorId?.toString() || ret.doctorId;
+        ret.slotIntervalMinutes = ret.slotIntervalMinutes || ret.slotDurationMinutes || 15;
+        ret.slotDurationMinutes = ret.slotDurationMinutes || ret.slotIntervalMinutes || 15;
+        ret.maxTokensPerDay = ret.maxTokensPerDay || ret.maxTokens || 40;
+        ret.maxTokens = ret.maxTokens || ret.maxTokensPerDay || 40;
         return ret;
       }
     }

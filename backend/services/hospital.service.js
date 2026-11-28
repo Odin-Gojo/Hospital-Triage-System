@@ -1,124 +1,170 @@
-import { pool } from '../config/db.js';
+// backend/services/hospital.service.js
+import { Hospital } from '../models/Hospital.js';
+import { Department } from '../models/Department.js';
 import { AppError } from '../middleware/errorHandler.middleware.js';
 import { logAudit } from './audit.service.js';
 
-function normalizeHospital(row) {
+function normalizeHospital(doc) {
+  if (!doc) return null;
+  const h = doc.toJSON ? doc.toJSON() : doc;
   return {
-    id: row.id,
-    name: row.name,
-    address: row.address,
-    contact: row.contact,
-    emergencyContact: row.emergency_contact,
-    status: row.status,
-    rating: Number(row.rating),
-    image: row.image
+    id: h.id || h._id?.toString(),
+    name: h.name,
+    address: h.address,
+    contact: h.contact,
+    emergencyContact: h.emergencyContact || '',
+    status: h.status,
+    rating: Number(h.rating ?? 4.8),
+    image: h.image || ''
   };
 }
 
-function normalizeDepartment(row) {
+function normalizeDepartment(doc) {
+  if (!doc) return null;
+  const d = doc.toJSON ? doc.toJSON() : doc;
+  const hosp = d.hospitalId && typeof d.hospitalId === 'object' ? d.hospitalId : null;
+  const hospId = (hosp?._id || hosp?.id || d.hospitalId)?.toString();
+
   return {
-    id: row.id,
-    hospitalId: row.hospital_id,
-    name: row.name,
-    description: row.description,
-    icon: row.icon,
-    color: row.color,
-    status: row.status,
-    hospital: row.hospital_name
-      ? { id: row.hospital_id, name: row.hospital_name, address: row.hospital_address }
+    id: d.id || d._id?.toString(),
+    hospitalId: hospId,
+    name: d.name,
+    description: d.description || '',
+    icon: d.icon || 'Stethoscope',
+    color: d.color || 'teal',
+    status: d.status,
+    hospital: hosp
+      ? {
+          id: hosp.id || hosp._id?.toString(),
+          name: hosp.name,
+          address: hosp.address
+        }
       : null
   };
 }
 
 export async function getHospitals() {
-  const result = await pool.query(`SELECT * FROM hospitals WHERE status = 'active' ORDER BY name`);
-  return result.rows.map(normalizeHospital);
+  const hospitals = await Hospital.find({ status: 'active' }).sort({ name: 1 });
+  return hospitals.map(normalizeHospital);
 }
 
 export async function getHospitalById(id) {
-  const result = await pool.query(`SELECT * FROM hospitals WHERE id = $1::uuid`, [id]);
-  if (!result.rows[0]) throw new AppError('Hospital not found.', 404, 'NOT_FOUND');
-  return normalizeHospital(result.rows[0]);
+  const hospital = await Hospital.findById(id);
+  if (!hospital) throw new AppError('Hospital not found.', 404, 'NOT_FOUND');
+  return normalizeHospital(hospital);
 }
 
 export async function createHospital(data, actorId, ipAddress = '') {
-  const result = await pool.query(
-    `INSERT INTO hospitals (name, address, contact, emergency_contact, status, rating, image)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-    [data.name, data.address || '', data.contact || '', data.emergencyContact || '',
-     data.status || 'active', data.rating ?? 4.8, data.image || '']
-  );
-  const hospital = normalizeHospital(result.rows[0]);
-  await logAudit({ actorId, actorRole: 'admin', action: 'CREATE_HOSPITAL',
-    targetType: 'Hospital', targetId: hospital.id, details: { name: hospital.name }, ipAddress });
-  return hospital;
+  const hospital = await Hospital.create({
+    name: data.name,
+    address: data.address || '',
+    contact: data.contact || '',
+    emergencyContact: data.emergencyContact || '',
+    status: data.status || 'active',
+    rating: data.rating ?? 4.8,
+    image: data.image || ''
+  });
+  const normalized = normalizeHospital(hospital);
+  await logAudit({
+    actorId,
+    actorRole: 'admin',
+    action: 'CREATE_HOSPITAL',
+    targetType: 'Hospital',
+    targetId: normalized.id,
+    details: { name: normalized.name },
+    ipAddress
+  });
+  return normalized;
 }
 
 export async function updateHospital(id, data, actorId, ipAddress = '') {
-  const result = await pool.query(
-    `UPDATE hospitals SET name = COALESCE($1,name), address = COALESCE($2,address),
-                          contact = COALESCE($3,contact), emergency_contact = COALESCE($4,emergency_contact),
-                          status = COALESCE($5,status), rating = COALESCE($6,rating),
-                          image = COALESCE($7,image), updated_at = NOW()
-     WHERE id = $8::uuid RETURNING *`,
-    [data.name, data.address, data.contact, data.emergencyContact, data.status, data.rating, data.image, id]
+  const hospital = await Hospital.findByIdAndUpdate(
+    id,
+    {
+      ...(data.name !== undefined && { name: data.name }),
+      ...(data.address !== undefined && { address: data.address }),
+      ...(data.contact !== undefined && { contact: data.contact }),
+      ...(data.emergencyContact !== undefined && { emergencyContact: data.emergencyContact }),
+      ...(data.status !== undefined && { status: data.status }),
+      ...(data.rating !== undefined && { rating: data.rating }),
+      ...(data.image !== undefined && { image: data.image })
+    },
+    { new: true, runValidators: true }
   );
-  if (!result.rows[0]) throw new AppError('Hospital not found.', 404, 'NOT_FOUND');
-  const hospital = normalizeHospital(result.rows[0]);
-  await logAudit({ actorId, actorRole: 'admin', action: 'UPDATE_HOSPITAL',
-    targetType: 'Hospital', targetId: hospital.id, details: data, ipAddress });
-  return hospital;
+  if (!hospital) throw new AppError('Hospital not found.', 404, 'NOT_FOUND');
+  const normalized = normalizeHospital(hospital);
+  await logAudit({
+    actorId,
+    actorRole: 'admin',
+    action: 'UPDATE_HOSPITAL',
+    targetType: 'Hospital',
+    targetId: normalized.id,
+    details: data,
+    ipAddress
+  });
+  return normalized;
 }
 
 export async function getDepartments(hospitalId = null) {
-  const params = [];
-  let query = `SELECT d.*, h.name AS hospital_name, h.address AS hospital_address
-               FROM departments d JOIN hospitals h ON h.id = d.hospital_id
-               WHERE d.status = 'active'`;
+  const query = { status: 'active' };
   if (hospitalId) {
-    params.push(hospitalId);
-    query += ` AND d.hospital_id = $1::uuid`;
+    query.hospitalId = hospitalId;
   }
-  query += ' ORDER BY d.name';
-  const result = await pool.query(query, params);
-  return result.rows.map(normalizeDepartment);
+  const departments = await Department.find(query).populate('hospitalId').sort({ name: 1 });
+  return departments.map(normalizeDepartment);
 }
 
 export async function getDepartmentById(id) {
-  const result = await pool.query(
-    `SELECT d.*, h.name AS hospital_name, h.address AS hospital_address
-     FROM departments d JOIN hospitals h ON h.id = d.hospital_id WHERE d.id = $1::uuid`,
-    [id]
-  );
-  if (!result.rows[0]) throw new AppError('Department not found.', 404, 'NOT_FOUND');
-  return normalizeDepartment(result.rows[0]);
+  const dept = await Department.findById(id).populate('hospitalId');
+  if (!dept) throw new AppError('Department not found.', 404, 'NOT_FOUND');
+  return normalizeDepartment(dept);
 }
 
 export async function createDepartment(data, actorId, ipAddress = '') {
-  const result = await pool.query(
-    `INSERT INTO departments (hospital_id, name, description, icon, color, status)
-     VALUES ($1::uuid,$2,$3,$4,$5,$6) RETURNING *`,
-    [data.hospitalId, data.name, data.description || '', data.icon || 'Stethoscope',
-     data.color || 'teal', data.status || 'active']
-  );
-  const dept = normalizeDepartment(result.rows[0]);
-  await logAudit({ actorId, actorRole: 'admin', action: 'CREATE_DEPARTMENT',
-    targetType: 'Department', targetId: dept.id,
-    details: { name: dept.name, hospitalId: dept.hospitalId }, ipAddress });
-  return dept;
+  const dept = await Department.create({
+    hospitalId: data.hospitalId,
+    name: data.name,
+    description: data.description || '',
+    icon: data.icon || 'Stethoscope',
+    color: data.color || 'teal',
+    status: data.status || 'active'
+  });
+  await dept.populate('hospitalId');
+  const normalized = normalizeDepartment(dept);
+  await logAudit({
+    actorId,
+    actorRole: 'admin',
+    action: 'CREATE_DEPARTMENT',
+    targetType: 'Department',
+    targetId: normalized.id,
+    details: { name: normalized.name, hospitalId: normalized.hospitalId },
+    ipAddress
+  });
+  return normalized;
 }
 
 export async function updateDepartment(id, data, actorId, ipAddress = '') {
-  const result = await pool.query(
-    `UPDATE departments SET name = COALESCE($1,name), description = COALESCE($2,description),
-                            icon = COALESCE($3,icon), color = COALESCE($4,color),
-                            status = COALESCE($5,status), updated_at = NOW()
-     WHERE id = $6::uuid RETURNING *`,
-    [data.name, data.description, data.icon, data.color, data.status, id]
-  );
-  if (!result.rows[0]) throw new AppError('Department not found.', 404, 'NOT_FOUND');
-  const dept = normalizeDepartment(result.rows[0]);
-  await logAudit({ actorId, actorRole: 'admin', action: 'UPDATE_DEPARTMENT',
-    targetType: 'Department', targetId: dept.id, details: data, ipAddress });
-  return dept;
+  const dept = await Department.findByIdAndUpdate(
+    id,
+    {
+      ...(data.name !== undefined && { name: data.name }),
+      ...(data.description !== undefined && { description: data.description }),
+      ...(data.icon !== undefined && { icon: data.icon }),
+      ...(data.color !== undefined && { color: data.color }),
+      ...(data.status !== undefined && { status: data.status })
+    },
+    { new: true, runValidators: true }
+  ).populate('hospitalId');
+  if (!dept) throw new AppError('Department not found.', 404, 'NOT_FOUND');
+  const normalized = normalizeDepartment(dept);
+  await logAudit({
+    actorId,
+    actorRole: 'admin',
+    action: 'UPDATE_DEPARTMENT',
+    targetType: 'Department',
+    targetId: normalized.id,
+    details: data,
+    ipAddress
+  });
+  return normalized;
 }

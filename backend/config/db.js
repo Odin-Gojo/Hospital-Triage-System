@@ -1,42 +1,23 @@
 // backend/config/db.js
-import pg from 'pg';
+import mongoose from 'mongoose';
 import { env } from './env.js';
 
-const { Pool } = pg;
-
-export const pool = env.DATABASE_URL
-  ? new Pool({
-      connectionString: env.DATABASE_URL,
-      ssl: env.DATABASE_URL.includes('sslmode=') ? { rejectUnauthorized: false } : undefined
-    })
-  : null;
+// Disable Mongoose command buffering so operations fail immediately instead of hanging 10s if not connected
+mongoose.set('bufferCommands', false);
 
 export async function connectDB() {
-  if (!pool) {
-    console.warn('[Database Warning] DATABASE_URL is not configured');
-    if (env.NODE_ENV === 'production') process.exit(1);
-    return false;
-  }
-
   try {
-    const client = await pool.connect();
-    await client.query('SELECT 1');
-    client.release();
-    console.log('[Database] Neon PostgreSQL connected');
+    await mongoose.connect(env.MONGO_URI, {
+      serverSelectionTimeoutMS: 5000
+    });
+    console.log('[Database] MongoDB connected successfully');
     return true;
   } catch (err) {
-    console.warn(`[Database Warning] Could not connect to Neon PostgreSQL: ${err.message}`);
-    if (env.NODE_ENV === 'production') process.exit(1);
-    return false;
+    console.error(`[Database Error] Could not connect to MongoDB: ${err.message}`);
+    process.exit(1);
   }
 }
 
-export async function isDbConnected() {
-  if (!pool) return false;
-  try {
-    await pool.query('SELECT 1');
-    return true;
-  } catch {
-    return false;
-  }
+export function isDbConnected() {
+  return mongoose.connection.readyState === 1;
 }

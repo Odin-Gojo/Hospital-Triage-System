@@ -80,6 +80,8 @@ const doctorSchema = new Schema(
       transform: (doc, ret) => {
         delete ret.__v;
         ret.id = ret._id.toString();
+        ret.avgConsultMinutes = ret.avgConsultationTime || 15;
+        ret.avatar = ret.image || '';
         return ret;
       }
     }

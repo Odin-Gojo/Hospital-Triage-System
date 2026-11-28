@@ -1,47 +1,70 @@
 // backend/socket/queueEvents.js
 import { getIO } from './index.js';
 
-export function emitQueueUpdated(doctorId, date, queueData, appointments = []) {
+export async function emitQueueUpdated(doctorId, date, queueData, appointments = []) {
   const io = getIO();
   if (!io) return;
 
-  const room = `doctor:${doctorId}:${date}`;
+  const docIdStr = doctorId?.toString();
+  const queueObj = queueData.toJSON ? queueData.toJSON() : queueData;
+  const aptList = appointments.map((a) => (a.toJSON ? a.toJSON() : a));
 
-  // Full payload for staff and authenticated patient subscribers
-  const staffPayload = {
-    doctorId,
-    date,
-    queue: queueData,
-    appointments,
-    timestamp: new Date().toISOString()
-  };
+  // 1. Staff Room: staff:doctor:<id>:<date>
+  // Doctors and Admins receive full appointments including notes; Receptionists do not receive notes (S-01 / S-02)
+  const staffRoom = `staff:doctor:${docIdStr}:${date}`;
+  try {
+    const sockets = await io.in(staffRoom).fetchSockets();
+    for (const s of sockets) {
+      const hasNotesAccess = s.user?.role === 'doctor' || s.user?.role === 'admin';
+      const scopedApts = hasNotesAccess
+        ? aptList
+        : aptList.map(({ notes, ...rest }) => rest);
 
-  io.to(room).emit('QUEUE_UPDATED', staffPayload);
+      s.emit('QUEUE_UPDATED', {
+        doctorId: docIdStr,
+        date,
+        queue: queueObj,
+        appointments: scopedApts,
+        timestamp: new Date().toISOString()
+      });
+    }
+  } catch {
+    // If fetchSockets is unsupported or fails, fall back to safe sanitized broadcast
+    io.to(staffRoom).emit('QUEUE_UPDATED', {
+      doctorId: docIdStr,
+      date,
+      queue: queueObj,
+      appointments: aptList.map(({ notes, ...rest }) => rest),
+      timestamp: new Date().toISOString()
+    });
+  }
 
-  // PII-stripped payload for public live display (FR-B15 / SECURITY.md §5.2)
-  const piiFreeAppointments = appointments.map((apt) => ({
+  // 2. Patient Room & Public Live Room: doctor:<id>:<date> and live:<id>
+  // Strictly PII-free: tokenNumber, status, slotTime (no patientName, no patientPhone, no notes, no priority per S-12)
+  const piiFreeTokens = aptList.map((apt) => ({
     tokenNumber: apt.tokenNumber,
     status: apt.status,
-    priority: apt.priority,
     slotTime: apt.slotTime
   }));
 
   const publicPayload = {
-    doctorId,
+    doctorId: docIdStr,
     date,
-    currentToken: queueData.currentToken,
-    status: queueData.status,
-    counters: queueData.counters,
-    tokens: piiFreeAppointments,
+    currentToken: queueObj.currentToken,
+    status: queueObj.status,
+    counters: queueObj.counters,
+    tokens: piiFreeTokens,
     timestamp: new Date().toISOString()
   };
 
-  io.to(`live:${doctorId}`).emit('QUEUE_UPDATED', publicPayload);
+  io.to(`doctor:${docIdStr}:${date}`).emit('QUEUE_UPDATED', publicPayload);
+  io.to(`live:${docIdStr}`).emit('QUEUE_UPDATED', publicPayload);
 }
 
 export function emitNotification(userId, notification) {
   const io = getIO();
   if (!io || !userId) return;
 
-  io.to(`user:${userId}`).emit('NOTIFICATION', notification);
+  const notifObj = notification.toJSON ? notification.toJSON() : notification;
+  io.to(`user:${userId.toString()}`).emit('NOTIFICATION', notifObj);
 }

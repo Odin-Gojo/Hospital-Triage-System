@@ -8,7 +8,8 @@ const queueEventSchema = new Schema(
     appointmentId: {
       type: Schema.Types.ObjectId,
       ref: 'Appointment',
-      required: true,
+      required: false,
+      default: null,
       index: true
     },
     doctorId: {

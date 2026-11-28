@@ -1,5 +1,6 @@
 // backend/controllers/reception.controller.js
 import * as receptionService from '../services/reception.service.js';
+import { todayInTZ } from '../utils/date.js';
 
 export async function walkIn(req, res, next) {
   try {
@@ -27,9 +28,23 @@ export async function checkIn(req, res, next) {
   }
 }
 
+export async function setPriority(req, res, next) {
+  try {
+    const appointment = await receptionService.setAppointmentPriority(
+      req.params.id,
+      req.body.priority,
+      req.user.id,
+      req.user.role
+    );
+    res.status(200).json({ success: true, data: appointment });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function getQueues(req, res, next) {
   try {
-    const date = req.query.date || new Date().toISOString().split('T')[0];
+    const date = req.query.date || todayInTZ();
     const queues = await receptionService.getMultiDoctorQueues(date);
     res.status(200).json({ success: true, data: queues });
   } catch (err) {

@@ -1,17 +1,17 @@
 // backend/services/auth.service.js
 import jwt from 'jsonwebtoken';
 import { User } from '../models/User.js';
+import { Doctor } from '../models/Doctor.js';
 import { env } from '../config/env.js';
 import { AppError } from '../middleware/errorHandler.middleware.js';
 import { logAudit } from './audit.service.js';
 
 export function signToken(user) {
+  // D3 & S-07: Payload = userId, role, linkedDoctorId (no email, no duplicate id claim)
   const payload = {
     userId: user._id.toString(),
-    id: user._id.toString(),
     role: user.role,
-    linkedDoctorId: user.linkedDoctorId ? user.linkedDoctorId.toString() : null,
-    email: user.email
+    linkedDoctorId: user.linkedDoctorId ? user.linkedDoctorId.toString() : null
   };
 
   return jwt.sign(payload, env.JWT_SECRET, {
@@ -39,7 +39,8 @@ export async function registerPatient({ name, email, phone, password }) {
     phone: phone.trim(),
     passwordHash,
     role: 'patient',
-    status: 'active'
+    status: 'active',
+    isWalkIn: false
   });
 
   await user.save();
@@ -55,7 +56,8 @@ export async function loginUser({ email, password }) {
   const normalizedEmail = (email || '').trim().toLowerCase();
   const user = await User.findOne({ email: normalizedEmail }).select('+passwordHash');
 
-  if (!user || user.status !== 'active') {
+  // Deactivated users or walk-in accounts cannot log in directly (S-07 / S-08)
+  if (!user || user.status !== 'active' || user.isWalkIn) {
     throw new AppError('Invalid email or password.', 401, 'INVALID_CREDENTIALS');
   }
 
@@ -86,6 +88,16 @@ export async function createStaffAccount({
     throw new AppError('Invalid staff role specified.', 400, 'INVALID_ROLE');
   }
 
+  if (role === 'doctor') {
+    if (!linkedDoctorId) {
+      throw new AppError('Doctor staff account must have a linkedDoctorId specified.', 400, 'MISSING_DOCTOR_LINK');
+    }
+    const docExists = await Doctor.findById(linkedDoctorId);
+    if (!docExists) {
+      throw new AppError('Linked doctor record does not exist.', 400, 'INVALID_DOCTOR_LINK');
+    }
+  }
+
   if (!password || password.length < 8) {
     throw new AppError('Password must be at least 8 characters long.', 400, 'PASSWORD_TOO_SHORT');
   }
@@ -104,8 +116,9 @@ export async function createStaffAccount({
     phone: phone.trim(),
     passwordHash,
     role,
-    linkedDoctorId,
-    status: 'active'
+    linkedDoctorId: role === 'doctor' ? linkedDoctorId : null,
+    status: 'active',
+    isWalkIn: false
   });
 
   await staffUser.save();

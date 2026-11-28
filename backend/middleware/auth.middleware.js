@@ -1,9 +1,10 @@
 // backend/middleware/auth.middleware.js
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
+import { User } from '../models/User.js';
 import { errorEnvelope } from './errorHandler.middleware.js';
 
-export function requireAuth(req, res, next) {
+export async function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json(errorEnvelope('UNAUTHORIZED', 'Authentication token required'));
@@ -13,12 +14,18 @@ export function requireAuth(req, res, next) {
 
   try {
     const decoded = jwt.verify(token, env.JWT_SECRET);
+    const userId = decoded.userId || decoded.id;
+
+    // Load user directly from DB to verify active status and real-time role (S-07)
+    const user = await User.findById(userId).select('status role linkedDoctorId');
+    if (!user || user.status !== 'active') {
+      return res.status(401).json(errorEnvelope('UNAUTHORIZED', 'Account is deactivated or does not exist'));
+    }
+
     req.user = {
-      id: decoded.userId || decoded.id,
-      userId: decoded.userId || decoded.id,
-      role: decoded.role,
-      linkedDoctorId: decoded.linkedDoctorId || null,
-      email: decoded.email
+      id: user._id.toString(),
+      role: user.role,
+      linkedDoctorId: user.linkedDoctorId ? user.linkedDoctorId.toString() : null
     };
     next();
   } catch (err) {
@@ -30,18 +37,21 @@ export function requireAuth(req, res, next) {
 }
 
 // Optional auth helper (for public routes that optionally enrich when a token is present, e.g. public display)
-export function optionalAuth(req, res, next) {
+export async function optionalAuth(req, res, next) {
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.split(' ')[1];
     try {
       const decoded = jwt.verify(token, env.JWT_SECRET);
-      req.user = {
-        id: decoded.userId || decoded.id,
-        userId: decoded.userId || decoded.id,
-        role: decoded.role,
-        linkedDoctorId: decoded.linkedDoctorId || null
-      };
+      const userId = decoded.userId || decoded.id;
+      const user = await User.findById(userId).select('status role linkedDoctorId');
+      if (user && user.status === 'active') {
+        req.user = {
+          id: user._id.toString(),
+          role: user.role,
+          linkedDoctorId: user.linkedDoctorId ? user.linkedDoctorId.toString() : null
+        };
+      }
     } catch {
       // Ignored for optional
     }

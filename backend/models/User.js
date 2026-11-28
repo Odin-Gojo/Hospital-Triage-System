@@ -48,6 +48,10 @@ const userSchema = new Schema(
       type: String,
       default: null
     },
+    isWalkIn: {
+      type: Boolean,
+      default: false
+    },
     status: {
       type: String,
       enum: ['active', 'suspended', 'inactive'],

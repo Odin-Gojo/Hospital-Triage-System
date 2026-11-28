@@ -4,7 +4,7 @@ import { errorEnvelope } from './errorHandler.middleware.js';
 
 export const authRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 15, // 15 attempts per 15 min per IP (SECURITY.md §11)
+  max: 10, // 10 attempts per 15 min per IP (SECURITY.md §11 / S-07)
   standardHeaders: true,
   legacyHeaders: false,
   handler: (req, res) => {

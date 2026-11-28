@@ -11,11 +11,20 @@ import { Queue } from '../models/Queue.js';
 import { QueueEvent } from '../models/QueueEvent.js';
 import { Consultation } from '../models/Consultation.js';
 import { Notification } from '../models/Notification.js';
+import { AuditLog } from '../models/AuditLog.js';
+import { todayInTZ } from '../utils/date.js';
 
-async function seedDatabase() {
+export async function seedDatabase() {
+  if (env.NODE_ENV === 'production' && process.env.ALLOW_SEED !== 'true') {
+    console.error('[Seed Error] Refusing to seed in production without ALLOW_SEED=true');
+    process.exit(1);
+  }
+
   console.log('[Seed] Connecting to MongoDB at', env.MONGO_URI);
-  await mongoose.connect(env.MONGO_URI);
-  console.log('[Seed] Connected. Clearing existing collections...');
+  if (mongoose.connection.readyState !== 1) {
+    await mongoose.connect(env.MONGO_URI);
+  }
+  console.log('[Seed] Connected. Clearing existing collections for idempotent seed...');
 
   await Promise.all([
     User.deleteMany({}),
@@ -27,12 +36,12 @@ async function seedDatabase() {
     Queue.deleteMany({}),
     QueueEvent.deleteMany({}),
     Consultation.deleteMany({}),
-    Notification.deleteMany({})
+    Notification.deleteMany({}),
+    AuditLog.deleteMany({})
   ]);
 
-  console.log('[Seed] Collections cleared. Creating hospitals...');
-
-  const hosp1 = await Hospital.create({
+  console.log('[Seed] Creating Hospital...');
+  const hospital = await Hospital.create({
     name: 'Metro General Hospital',
     address: '100 Health Way, Metropolis, NY 10001',
     contact: '+1 (555) 019-2831',
@@ -42,20 +51,9 @@ async function seedDatabase() {
     image: 'https://images.unsplash.com/photo-1587351021759-3e566b6af7cc?auto=format&fit=crop&w=600&q=80'
   });
 
-  const hosp2 = await Hospital.create({
-    name: 'St. Jude Health & Research Center',
-    address: '45 Central Avenue, Metropolis, NY 10022',
-    contact: '+1 (555) 019-5842',
-    emergencyContact: '+1 (555) 911-0011',
-    status: 'active',
-    rating: 4.9,
-    image: 'https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?auto=format&fit=crop&w=600&q=80'
-  });
-
-  console.log('[Seed] Creating departments...');
-
+  console.log('[Seed] Creating Departments...');
   const deptCardio = await Department.create({
-    hospitalId: hosp1._id,
+    hospitalId: hospital._id,
     name: 'Cardiology',
     description: 'Advanced diagnosis, heart rhythm monitoring, and non-invasive cardiovascular interventions.',
     icon: 'HeartPulse',
@@ -64,7 +62,7 @@ async function seedDatabase() {
   });
 
   const deptPeds = await Department.create({
-    hospitalId: hosp1._id,
+    hospitalId: hospital._id,
     name: 'Pediatrics',
     description: 'Comprehensive preventive care, immunizations, and adolescent medicine.',
     icon: 'Baby',
@@ -73,7 +71,7 @@ async function seedDatabase() {
   });
 
   const deptOrtho = await Department.create({
-    hospitalId: hosp1._id,
+    hospitalId: hospital._id,
     name: 'Orthopedics',
     description: 'Bone fractures, joint replacements, and musculoskeletal rehabilitation.',
     icon: 'Bone',
@@ -82,7 +80,7 @@ async function seedDatabase() {
   });
 
   const deptNeuro = await Department.create({
-    hospitalId: hosp2._id,
+    hospitalId: hospital._id,
     name: 'Neurology',
     description: 'Specialized clinic for neuromuscular conditions, headaches, and epilepsy.',
     icon: 'Brain',
@@ -90,7 +88,7 @@ async function seedDatabase() {
     status: 'active'
   });
 
-  console.log('[Seed] Creating staff and patient user accounts...');
+  console.log('[Seed] Creating Staff and Patient User accounts...');
   const commonPassword = await User.hashPassword('Password123');
 
   // Admin user
@@ -113,26 +111,66 @@ async function seedDatabase() {
     status: 'active'
   });
 
-  // Doctor users
-  const doctorUser1 = await User.create({
-    name: 'Dr. Robert Chen',
-    email: 'doctor@hospital.local',
-    phone: '9876540003',
-    passwordHash: commonPassword,
-    role: 'doctor',
-    status: 'active'
-  });
+  // 5 Doctor users
+  const doctorUsersData = [
+    { name: 'Dr. Robert Chen', email: 'doctor@hospital.local', phone: '9876540003', dept: deptCardio, qual: 'MD, FACC, Harvard Medical', exp: '14 years', fee: 75, room: 'Cardio-302', avg: 15, rating: 4.9, img: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&w=600&q=80' },
+    { name: 'Dr. Lisa Wang', email: 'dr.wang@hospital.local', phone: '9876540004', dept: deptPeds, qual: 'MD (Pediatrics), Johns Hopkins', exp: '9 years', fee: 60, room: 'Peds-104', avg: 12, rating: 4.8, img: 'https://images.unsplash.com/photo-1594824813511-6b2165215d2a?auto=format&fit=crop&w=600&q=80' },
+    { name: 'Dr. Marcus Brody', email: 'dr.brody@hospital.local', phone: '9876540005', dept: deptOrtho, qual: 'MS (Ortho), Stanford', exp: '16 years', fee: 80, room: 'Ortho-201', avg: 20, rating: 4.7, img: 'https://images.unsplash.com/photo-1537368910025-700350fe46c7?auto=format&fit=crop&w=600&q=80' },
+    { name: 'Dr. Sarah Jenkins', email: 'dr.jenkins@hospital.local', phone: '9876540006', dept: deptNeuro, qual: 'MD, DM (Neuro), Oxford', exp: '11 years', fee: 90, room: 'Neuro-405', avg: 15, rating: 4.9, img: 'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&w=600&q=80' },
+    { name: 'Dr. Priya Patel', email: 'dr.patel@hospital.local', phone: '9876540007', dept: deptCardio, qual: 'MD, DM (Cardio), AIIMS', exp: '10 years', fee: 70, room: 'Cardio-305', avg: 15, rating: 4.8, img: 'https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?auto=format&fit=crop&w=600&q=80' }
+  ];
 
-  const doctorUser2 = await User.create({
-    name: 'Dr. Lisa Wang',
-    email: 'dr.wang@hospital.local',
-    phone: '9876540004',
-    passwordHash: commonPassword,
-    role: 'doctor',
-    status: 'active'
-  });
+  const doctors = [];
+  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 
-  // Patient users
+  for (const d of doctorUsersData) {
+    const docUser = await User.create({
+      name: d.name,
+      email: d.email,
+      phone: d.phone,
+      passwordHash: commonPassword,
+      role: 'doctor',
+      status: 'active'
+    });
+
+    const docRecord = await Doctor.create({
+      userId: docUser._id,
+      departmentId: d.dept._id,
+      hospitalId: hospital._id,
+      name: d.name,
+      email: d.email,
+      phone: d.phone,
+      qualification: d.qual,
+      experience: d.exp,
+      consultationFee: d.fee,
+      roomNumber: d.room,
+      avgConsultationTime: d.avg,
+      rating: d.rating,
+      image: d.img,
+      status: 'active'
+    });
+
+    docUser.linkedDoctorId = docRecord._id;
+    await docUser.save();
+
+    doctors.push(docRecord);
+
+    for (const day of days) {
+      await DoctorSchedule.create({
+        doctorId: docRecord._id,
+        dayOfWeek: day,
+        startTime: '09:00 AM',
+        endTime: '01:00 PM',
+        slotDurationMinutes: 15,
+        slotIntervalMinutes: 15,
+        maxTokens: 30,
+        maxTokensPerDay: 30,
+        isAvailable: true
+      });
+    }
+  }
+
+  // 3 Patients
   const pat1 = await User.create({
     name: 'Johnathan Doe',
     email: 'john@example.com',
@@ -166,81 +204,16 @@ async function seedDatabase() {
     gender: 'Male'
   });
 
-  console.log('[Seed] Creating Doctor records and linking accounts...');
-
-  const doc1 = await Doctor.create({
-    userId: doctorUser1._id,
-    departmentId: deptCardio._id,
-    hospitalId: hosp1._id,
-    name: 'Dr. Robert Chen',
-    email: doctorUser1.email,
-    phone: doctorUser1.phone,
-    qualification: 'MD, FACC, Harvard Medical',
-    experience: '14 years',
-    consultationFee: 75,
-    roomNumber: 'Cardio-302',
-    avgConsultationTime: 15,
-    rating: 4.9,
-    image: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&w=600&q=80',
-    status: 'active'
-  });
-
-  doctorUser1.linkedDoctorId = doc1._id;
-  await doctorUser1.save();
-
-  const doc2 = await Doctor.create({
-    userId: doctorUser2._id,
-    departmentId: deptPeds._id,
-    hospitalId: hosp1._id,
-    name: 'Dr. Lisa Wang',
-    email: doctorUser2.email,
-    phone: doctorUser2.phone,
-    qualification: 'MD (Pediatrics), Johns Hopkins',
-    experience: '9 years',
-    consultationFee: 60,
-    roomNumber: 'Peds-104',
-    avgConsultationTime: 12,
-    rating: 4.8,
-    image: 'https://images.unsplash.com/photo-1594824813511-6b2165215d2a?auto=format&fit=crop&w=600&q=80',
-    status: 'active'
-  });
-
-  doctorUser2.linkedDoctorId = doc2._id;
-  await doctorUser2.save();
-
-  console.log('[Seed] Creating doctor schedules...');
-
-  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
-  for (const day of days) {
-    await DoctorSchedule.create({
-      doctorId: doc1._id,
-      dayOfWeek: day,
-      startTime: '09:00 AM',
-      endTime: '01:00 PM',
-      slotDurationMinutes: 15,
-      maxTokens: 25,
-      isAvailable: true
-    });
-    await DoctorSchedule.create({
-      doctorId: doc2._id,
-      dayOfWeek: day,
-      startTime: '10:00 AM',
-      endTime: '02:00 PM',
-      slotDurationMinutes: 15,
-      maxTokens: 20,
-      isAvailable: true
-    });
-  }
-
-  console.log('[Seed] Populating live queue, appointments, events, and consultations...');
-  const today = new Date().toISOString().split('T')[0];
+  console.log('[Seed] Populating live queue and appointments for Dr. Robert Chen...');
+  const today = todayInTZ();
   const now = new Date();
+  const primaryDoc = doctors[0]; // Dr. Robert Chen
 
-  // Create queue for doc1
-  const queue1 = await Queue.create({
-    doctorId: doc1._id,
+  // Create queue for primaryDoc
+  await Queue.create({
+    doctorId: primaryDoc._id,
     date: today,
-    currentToken: 4, // Token 4 is CALLED right now!
+    currentToken: 4,
     lastToken: 6,
     status: 'ACTIVE',
     counters: {
@@ -261,8 +234,8 @@ async function seedDatabase() {
     patientId: pat2._id,
     patientName: pat2.name,
     patientPhone: pat2.phone,
-    doctorId: doc1._id,
-    hospitalId: hosp1._id,
+    doctorId: primaryDoc._id,
+    hospitalId: hospital._id,
     departmentId: deptCardio._id,
     date: today,
     tokenNumber: 1,
@@ -280,7 +253,7 @@ async function seedDatabase() {
 
   await Consultation.create({
     appointmentId: apt1._id,
-    doctorId: doc1._id,
+    doctorId: primaryDoc._id,
     patientId: pat2._id,
     startTime: apt1.inProgressTime,
     endTime: apt1.completedTime,
@@ -295,8 +268,8 @@ async function seedDatabase() {
     patientId: pat3._id,
     patientName: pat3.name,
     patientPhone: pat3.phone,
-    doctorId: doc1._id,
-    hospitalId: hosp1._id,
+    doctorId: primaryDoc._id,
+    hospitalId: hospital._id,
     departmentId: deptCardio._id,
     date: today,
     tokenNumber: 2,
@@ -314,7 +287,7 @@ async function seedDatabase() {
 
   await Consultation.create({
     appointmentId: apt2._id,
-    doctorId: doc1._id,
+    doctorId: primaryDoc._id,
     patientId: pat3._id,
     startTime: apt2.inProgressTime,
     endTime: apt2.completedTime,
@@ -325,12 +298,12 @@ async function seedDatabase() {
   });
 
   // Token 3: In Progress
-  const apt3 = await Appointment.create({
+  await Appointment.create({
     patientId: pat2._id,
     patientName: 'Arthur Dent (Walk-in)',
     patientPhone: '9876543299',
-    doctorId: doc1._id,
-    hospitalId: hosp1._id,
+    doctorId: primaryDoc._id,
+    hospitalId: hospital._id,
     departmentId: deptCardio._id,
     date: today,
     tokenNumber: 3,
@@ -345,13 +318,13 @@ async function seedDatabase() {
     notes: 'Undergoing bedside echocardiogram.'
   });
 
-  // Token 4: Called right now (Assigned to logged-in test user John Doe!)
+  // Token 4: Called right now (Assigned to test patient John Doe!)
   const apt4 = await Appointment.create({
     patientId: pat1._id,
     patientName: pat1.name,
     patientPhone: pat1.phone,
-    doctorId: doc1._id,
-    hospitalId: hosp1._id,
+    doctorId: primaryDoc._id,
+    hospitalId: hospital._id,
     departmentId: deptCardio._id,
     date: today,
     tokenNumber: 4,
@@ -365,7 +338,6 @@ async function seedDatabase() {
     notes: 'Annual cardiology screening.'
   });
 
-  // Notification for John Doe
   await Notification.create({
     userId: pat1._id,
     appointmentId: apt4._id,
@@ -375,12 +347,12 @@ async function seedDatabase() {
   });
 
   // Token 5: Checked In (waiting in lobby)
-  const apt5 = await Appointment.create({
+  await Appointment.create({
     patientId: pat3._id,
     patientName: 'Diana Prince',
     patientPhone: '9876543215',
-    doctorId: doc1._id,
-    hospitalId: hosp1._id,
+    doctorId: primaryDoc._id,
+    hospitalId: hospital._id,
     departmentId: deptCardio._id,
     date: today,
     tokenNumber: 5,
@@ -393,12 +365,12 @@ async function seedDatabase() {
   });
 
   // Token 6: Booked (Waiting to arrive/check-in)
-  const apt6 = await Appointment.create({
+  await Appointment.create({
     patientId: pat1._id,
     patientName: 'Barry Allen',
     patientPhone: '9876543216',
-    doctorId: doc1._id,
-    hospitalId: hosp1._id,
+    doctorId: primaryDoc._id,
+    hospitalId: hospital._id,
     departmentId: deptCardio._id,
     date: today,
     tokenNumber: 6,
@@ -409,25 +381,36 @@ async function seedDatabase() {
     bookingTime: new Date(now.getTime() - 30 * 60000)
   });
 
-  console.log('[Seed] Database successfully seeded with:');
-  console.log(' - 2 Hospitals, 4 Departments');
-  console.log(' - 2 Doctors, 10 Schedules');
-  console.log(' - 4 Staff/Admin accounts (Password123):');
-  console.log('     admin@hospital.local (Admin)');
-  console.log('     reception@hospital.local (Receptionist)');
-  console.log('     doctor@hospital.local (Dr. Robert Chen)');
-  console.log('     dr.wang@hospital.local (Dr. Lisa Wang)');
-  console.log(' - 3 Patients (Password123):');
-  console.log('     john@example.com (Patient - Holds Token #4 CALLED)');
-  console.log('     sarah@example.com (Patient)');
-  console.log('     bruce@example.com (Patient)');
-  console.log(' - 6 Appointments with full Queue & QueueEvents history');
-
-  await mongoose.disconnect();
-  console.log('[Seed] Disconnected. Done!');
+  console.log('\n======================================================');
+  console.log('  Database successfully seeded with demo data:');
+  console.log('  - 1 Hospital, 4 Departments');
+  console.log('  - 5 Doctors, each with weekly DoctorSchedules');
+  console.log('  - 7 Staff accounts (Password123):');
+  console.log('      admin@hospital.local        -> Admin');
+  console.log('      reception@hospital.local    -> Receptionist');
+  console.log('      doctor@hospital.local       -> Dr. Robert Chen');
+  console.log('      dr.wang@hospital.local      -> Dr. Lisa Wang');
+  console.log('      dr.brody@hospital.local     -> Dr. Marcus Brody');
+  console.log('      dr.jenkins@hospital.local   -> Dr. Sarah Jenkins');
+  console.log('      dr.patel@hospital.local     -> Dr. Priya Patel');
+  console.log('  - 3 Patients (Password123):');
+  console.log('      john@example.com   -> Patient (Holds Token #4 CALLED)');
+  console.log('      sarah@example.com  -> Patient');
+  console.log('      bruce@example.com  -> Patient');
+  console.log('  - 6 Appointments with queue/events for today (' + today + ')');
+  console.log('======================================================\n');
 }
 
-seedDatabase().catch((err) => {
-  console.error('[Seed Error]', err);
-  process.exit(1);
-});
+// Execute if run directly
+if (process.argv[1]?.endsWith('seed.js')) {
+  seedDatabase()
+    .then(async () => {
+      await mongoose.disconnect();
+      console.log('[Seed] Disconnected. Done!');
+      process.exit(0);
+    })
+    .catch((err) => {
+      console.error('[Seed Error]', err);
+      process.exit(1);
+    });
+}

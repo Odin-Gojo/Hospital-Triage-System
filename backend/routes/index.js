@@ -9,6 +9,7 @@ import queueRoutes from './queue.routes.js';
 import receptionRoutes from './reception.routes.js';
 import notificationRoutes from './notification.routes.js';
 import analyticsRoutes from './analytics.routes.js';
+import adminRoutes from './admin.routes.js';
 
 const router = Router();
 
@@ -20,6 +21,7 @@ router.use('/appointments', appointmentRoutes);
 router.use('/queue', queueRoutes);
 router.use('/reception', receptionRoutes);
 router.use('/notifications', notificationRoutes);
+router.use('/admin', adminRoutes);
 router.use('/admin/analytics', analyticsRoutes);
 
 export default router;

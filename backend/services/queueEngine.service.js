@@ -10,6 +10,8 @@ import { AppError } from '../middleware/errorHandler.middleware.js';
 import { emitQueueUpdated, emitNotification } from '../socket/queueEvents.js';
 import { env } from '../config/env.js';
 
+import { getSettings } from './settings.service.js';
+
 // Valid status transitions (PRD §6.1 / FR-B8 / SRS §3.3 / D4)
 export const VALID_TRANSITIONS = {
   WAITING: ['CHECKED_IN', 'CANCELLED'],
@@ -588,7 +590,17 @@ export async function estimateWait(doctorId, date, tokenNumber) {
 }
 
 // B-01: Automatic No-Show sweeper for CALLED appointments older than grace period
-export async function sweepNoShows(graceMinutes = env.NO_SHOW_GRACE_MINUTES || 10) {
+export async function sweepNoShows(customGraceMinutes = null) {
+  let graceMinutes = customGraceMinutes;
+  if (!graceMinutes) {
+    try {
+      const settings = await getSettings();
+      graceMinutes = settings.noShowGraceMinutes || 10;
+    } catch {
+      graceMinutes = env.NO_SHOW_GRACE_MINUTES || 10;
+    }
+  }
+
   const cutoff = new Date(Date.now() - graceMinutes * 60000);
 
   const staleCalledApts = await Appointment.find({
@@ -651,7 +663,13 @@ export function stopNoShowSweeper() {
 }
 
 async function triggerApproachingTurnAlerts(doctorId, date, currentTokenNumber) {
-  const threshold = env.APPROACHING_TURN_THRESHOLD || 2;
+  let threshold = 2;
+  try {
+    const settings = await getSettings();
+    threshold = settings.approachingTurnThreshold || 2;
+  } catch {
+    threshold = env.APPROACHING_TURN_THRESHOLD || 2;
+  }
 
   const upcomingApts = await Appointment.find({
     doctorId,

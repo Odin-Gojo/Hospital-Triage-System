@@ -2,11 +2,15 @@
 import { env } from './config/env.js';
 import { connectDB } from './config/db.js';
 import { app, createServer } from './app.js';
+import { startNoShowSweeper } from './services/queueEngine.service.js';
 
 const server = createServer(app);
 
 async function bootstrap() {
   await connectDB();
+
+  // B-01: Start background no-show sweeper
+  startNoShowSweeper();
 
   server.listen(env.PORT, () => {
     console.log(`====================================================`);

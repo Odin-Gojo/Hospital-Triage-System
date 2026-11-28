@@ -1,4 +1,5 @@
 // backend/services/appointment.service.js
+import mongoose from 'mongoose';
 import { Appointment } from '../models/Appointment.js';
 import { Doctor } from '../models/Doctor.js';
 import { QueueEvent } from '../models/QueueEvent.js';
@@ -23,7 +24,7 @@ export async function bookAppointment({
     throw new AppError('Doctor not found.', 404, 'NOT_FOUND');
   }
 
-  // Prevent duplicate active token for the same patient/doctor/date (FR-B7)
+  // Pre-check for duplicate active token (FR-B7)
   const existingActive = await Appointment.findOne({
     patientId,
     doctorId,
@@ -39,27 +40,55 @@ export async function bookAppointment({
     );
   }
 
-  // Generate unique sequential token number per doctor per date (FR-B6)
-  const lastAppointment = await Appointment.findOne({ doctorId, date }).sort({ tokenNumber: -1 });
-  const tokenNumber = lastAppointment ? lastAppointment.tokenNumber + 1 : 1;
+  // S-04: Retry insert up to 3 times on token number collision race
+  let appointment = null;
+  let attempts = 0;
+  const maxAttempts = 3;
 
-  const appointment = new Appointment({
-    patientId,
-    patientName,
-    patientPhone,
-    doctorId,
-    hospitalId: doctor.hospitalId,
-    departmentId: doctor.departmentId,
-    date,
-    tokenNumber,
-    priority: Boolean(priority),
-    status: 'WAITING',
-    type,
-    slotTime,
-    bookingTime: new Date()
-  });
+  while (attempts < maxAttempts) {
+    attempts++;
+    const lastAppointment = await Appointment.findOne({ doctorId, date }).sort({ tokenNumber: -1 });
+    const tokenNumber = lastAppointment ? lastAppointment.tokenNumber + 1 : 1;
 
-  await appointment.save();
+    try {
+      const newApt = new Appointment({
+        patientId,
+        patientName,
+        patientPhone,
+        doctorId,
+        hospitalId: doctor.hospitalId,
+        departmentId: doctor.departmentId,
+        date,
+        tokenNumber,
+        priority: Boolean(priority),
+        status: 'WAITING',
+        type,
+        slotTime,
+        bookingTime: new Date()
+      });
+
+      await newApt.save();
+      appointment = newApt;
+      break;
+    } catch (err) {
+      // If partial unique index for active token violated, map immediately
+      if (err.code === 11000 && err.keyPattern?.patientId && err.keyPattern?.doctorId && err.keyPattern?.date) {
+        throw new AppError(
+          'You already hold an active token for this doctor today.',
+          400,
+          'DUPLICATE_ACTIVE_TOKEN'
+        );
+      }
+      // If token collision race, retry
+      if (err.code === 11000 && err.keyPattern?.tokenNumber) {
+        if (attempts >= maxAttempts) {
+          throw new AppError('Token collision occurred during high traffic. Please retry.', 409, 'TOKEN_COLLISION');
+        }
+        continue;
+      }
+      throw err;
+    }
+  }
 
   // Record QueueEvent
   await QueueEvent.create({
@@ -71,35 +100,47 @@ export async function bookAppointment({
     newStatus: 'WAITING',
     actorId: patientId,
     actorRole: 'patient',
-    notes: `Token #${tokenNumber} booked (${type}).`
+    notes: `Token #${appointment.tokenNumber} booked (${type}).`
   });
 
   const { queue, appointments } = await refreshQueueCounters(doctorId, date);
-  emitQueueUpdated(doctorId.toString(), date, queue.toJSON(), appointments);
+  await emitQueueUpdated(doctorId.toString(), date, queue.toJSON(), appointments);
 
   // Send confirmation notification
-  const notif = await Notification.create({
-    userId: patientId,
-    appointmentId: appointment._id,
-    title: 'Appointment Booked',
-    message: `Token #${tokenNumber} booked with Dr. ${doctor.name} for ${date} at ${slotTime}.`,
-    type: 'APPOINTMENT_CONFIRMED'
-  });
-  emitNotification(patientId.toString(), notif.toJSON());
+  if (patientId) {
+    const notif = await Notification.create({
+      userId: patientId,
+      appointmentId: appointment._id,
+      title: 'Appointment Booked',
+      message: `Token #${appointment.tokenNumber} booked with Dr. ${doctor.name} for ${date} at ${slotTime}.`,
+      type: 'APPOINTMENT_CONFIRMED'
+    });
+    emitNotification(patientId.toString(), notif.toJSON());
+  }
 
   return appointment.toJSON();
 }
 
-export async function getMyAppointments(patientId) {
-  // Row-level data scoping: patient can ONLY query their own records (FR-B16)
-  return Appointment.find({ patientId })
+export async function getMyAppointments(patientId, { page, limit } = {}) {
+  const query = Appointment.find({ patientId })
     .populate('doctorId', 'name qualification roomNumber consultationFee avgConsultationTime image')
     .populate('departmentId', 'name color icon')
     .populate('hospitalId', 'name address')
     .sort({ createdAt: -1 });
+
+  if (page && limit) {
+    const skip = (Math.max(1, page) - 1) * Math.min(100, Math.max(1, limit));
+    query.skip(skip).limit(Math.min(100, Math.max(1, limit)));
+  }
+
+  return query;
 }
 
 export async function getAppointmentById(id, requester) {
+  if (!mongoose.isValidObjectId(id)) {
+    throw new AppError('Invalid appointment ID.', 400, 'INVALID_ID');
+  }
+
   const appointment = await Appointment.findById(id)
     .populate('doctorId', 'name qualification roomNumber consultationFee avgConsultationTime image phone email')
     .populate('departmentId', 'name color icon')
@@ -109,58 +150,83 @@ export async function getAppointmentById(id, requester) {
     throw new AppError('Appointment not found.', 404, 'NOT_FOUND');
   }
 
-  // Row-level scoping checks (FR-B16, SECURITY.md §4.2)
+  // Row-level scoping checks: fail closed (S-02 / SECURITY.md §4.2)
   if (requester.role === 'patient') {
     if (appointment.patientId.toString() !== requester.id.toString()) {
       throw new AppError('Forbidden: You cannot access appointments belonging to other patients.', 403, 'FORBIDDEN');
     }
   } else if (requester.role === 'doctor') {
-    if (requester.linkedDoctorId && appointment.doctorId._id.toString() !== requester.linkedDoctorId.toString()) {
+    const appointmentDocId = appointment.doctorId?._id?.toString() || appointment.doctorId?.toString();
+    if (!requester.linkedDoctorId || appointmentDocId !== requester.linkedDoctorId.toString()) {
       throw new AppError('Forbidden: You can only access appointments in your own queue.', 403, 'FORBIDDEN');
     }
+  } else if (!['receptionist', 'admin'].includes(requester.role)) {
+    throw new AppError('Forbidden: Access denied.', 403, 'FORBIDDEN');
   }
 
   return appointment;
 }
 
 export async function cancelAppointment(id, requester) {
-  const appointment = await Appointment.findById(id);
-  if (!appointment) {
+  if (!mongoose.isValidObjectId(id)) {
+    throw new AppError('Invalid appointment ID.', 400, 'INVALID_ID');
+  }
+
+  const existing = await Appointment.findById(id);
+  if (!existing) {
     throw new AppError('Appointment not found.', 404, 'NOT_FOUND');
   }
 
-  // Row-level verification
-  if (requester.role === 'patient' && appointment.patientId.toString() !== requester.id.toString()) {
+  // Patient can only cancel their own appointment
+  if (requester.role === 'patient' && existing.patientId.toString() !== requester.id.toString()) {
     throw new AppError('Forbidden: You can only cancel your own appointments.', 403, 'FORBIDDEN');
   }
 
-  if (!['WAITING', 'CHECKED_IN'].includes(appointment.status)) {
-    throw new AppError(`Cannot cancel appointment with status '${appointment.status}'.`, 400, 'CANNOT_CANCEL');
+  // Doctor can only cancel appointments in their own queue
+  if (requester.role === 'doctor') {
+    if (!requester.linkedDoctorId || existing.doctorId.toString() !== requester.linkedDoctorId.toString()) {
+      throw new AppError('Forbidden: You can only cancel appointments in your own queue.', 403, 'FORBIDDEN');
+    }
   }
 
-  const prevStatus = appointment.status;
-  appointment.status = 'CANCELLED';
-  await appointment.save();
+  // Atomic cancellation (S-05)
+  const updatedApt = await Appointment.findOneAndUpdate(
+    { _id: id, status: { $in: ['WAITING', 'CHECKED_IN'] } },
+    { $set: { status: 'CANCELLED' } },
+    { new: true }
+  );
+
+  if (!updatedApt) {
+    throw new AppError(
+      `Cannot cancel appointment with status '${existing.status}'.`,
+      400,
+      'CANNOT_CANCEL'
+    );
+  }
 
   await QueueEvent.create({
-    appointmentId: appointment._id,
-    doctorId: appointment.doctorId,
-    date: appointment.date,
+    appointmentId: updatedApt._id,
+    doctorId: updatedApt.doctorId,
+    date: updatedApt.date,
     eventType: 'CANCELLED',
-    previousStatus: prevStatus,
+    previousStatus: existing.status,
     newStatus: 'CANCELLED',
     actorId: requester.id,
     actorRole: requester.role,
     notes: 'Appointment cancelled by user.'
   });
 
-  const { queue, appointments } = await refreshQueueCounters(appointment.doctorId, appointment.date);
-  emitQueueUpdated(appointment.doctorId.toString(), appointment.date, queue.toJSON(), appointments);
+  const { queue, appointments } = await refreshQueueCounters(updatedApt.doctorId, updatedApt.date);
+  await emitQueueUpdated(updatedApt.doctorId.toString(), updatedApt.date, queue.toJSON(), appointments);
 
-  return appointment.toJSON();
+  return updatedApt.toJSON();
 }
 
 export async function submitFeedback({ appointmentId, patientId, rating, comment }) {
+  if (!mongoose.isValidObjectId(appointmentId)) {
+    throw new AppError('Invalid appointment ID.', 400, 'INVALID_ID');
+  }
+
   const appointment = await Appointment.findById(appointmentId);
   if (!appointment) {
     throw new AppError('Appointment not found.', 404, 'NOT_FOUND');
@@ -172,6 +238,10 @@ export async function submitFeedback({ appointmentId, patientId, rating, comment
 
   if (appointment.status !== 'COMPLETED') {
     throw new AppError('Feedback can only be submitted for completed consultations.', 400, 'NOT_COMPLETED');
+  }
+
+  if (!rating || rating < 1 || rating > 5) {
+    throw new AppError('Rating must be an integer between 1 and 5.', 400, 'INVALID_RATING');
   }
 
   const existing = await Feedback.findOne({ appointmentId });

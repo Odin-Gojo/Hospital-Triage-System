@@ -112,8 +112,18 @@ const appointmentSchema = new Schema(
   }
 );
 
-// Compound unique index prevents duplicate tokens structurally (FR-B6/FR-B7 / ARCHITECTURE.md §11.1)
+// Unique token number per doctor per date (FR-B6)
 appointmentSchema.index({ doctorId: 1, date: 1, tokenNumber: 1 }, { unique: true });
-appointmentSchema.index({ patientId: 1, doctorId: 1, date: 1 });
+
+// Partial unique index enforcing at most one active token per patient per doctor per date (S-04 / FR-B7)
+appointmentSchema.index(
+  { patientId: 1, doctorId: 1, date: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: { $in: ['WAITING', 'CHECKED_IN', 'CALLED', 'IN_PROGRESS'] }
+    }
+  }
+);
 
 export const Appointment = mongoose.model('Appointment', appointmentSchema);

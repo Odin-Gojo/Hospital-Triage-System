@@ -1,15 +1,49 @@
 // backend/controllers/appointment.controller.js
 import * as appointmentService from '../services/appointment.service.js';
+import { User } from '../models/User.js';
+import { Doctor } from '../models/Doctor.js';
+import { AppError } from '../middleware/errorHandler.middleware.js';
+import { todayInTZ, isValidDateString } from '../utils/date.js';
 
 export async function book(req, res, next) {
   try {
-    const appointmentData = {
-      ...req.body,
-      patientId: req.user.id,
-      patientName: req.body.patientName || req.user.name || 'Patient',
-      patientPhone: req.body.patientPhone || req.user.phone || '0000000000'
-    };
-    const appointment = await appointmentService.bookAppointment(appointmentData);
+    const { doctorId, date, slotTime = '09:00 AM' } = req.body;
+
+    // Validate date format (YYYY-MM-DD)
+    if (!isValidDateString(date)) {
+      throw new AppError('Invalid date format. Expected YYYY-MM-DD.', 400, 'INVALID_DATE');
+    }
+
+    // Disallow past date booking in hospital timezone (S-03 / S-09)
+    const today = todayInTZ();
+    if (date < today) {
+      throw new AppError('Cannot book appointments for past dates.', 400, 'DATE_IN_PAST');
+    }
+
+    // Verify doctor exists and is active
+    const doctor = await Doctor.findById(doctorId);
+    if (!doctor || doctor.status === 'inactive') {
+      throw new AppError('Doctor not found or currently inactive.', 404, 'DOCTOR_NOT_AVAILABLE');
+    }
+
+    // Load patient details directly from User collection (S-03)
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      throw new AppError('User profile not found.', 404, 'USER_NOT_FOUND');
+    }
+
+    // Strictly enforce: patient cannot self-assign priority or walk-in type (S-03)
+    const appointment = await appointmentService.bookAppointment({
+      patientId: user._id,
+      patientName: user.name,
+      patientPhone: user.phone,
+      doctorId,
+      date,
+      slotTime,
+      priority: false,
+      type: 'ONLINE'
+    });
+
     res.status(201).json({ success: true, data: appointment });
   } catch (err) {
     next(err);
@@ -18,7 +52,9 @@ export async function book(req, res, next) {
 
 export async function getMyAppointments(req, res, next) {
   try {
-    const appointments = await appointmentService.getMyAppointments(req.user.id);
+    const page = parseInt(req.query.page, 10);
+    const limit = parseInt(req.query.limit, 10);
+    const appointments = await appointmentService.getMyAppointments(req.user.id, { page, limit });
     res.status(200).json({ success: true, data: appointments });
   } catch (err) {
     next(err);
@@ -48,8 +84,8 @@ export async function submitFeedback(req, res, next) {
     const feedback = await appointmentService.submitFeedback({
       appointmentId: req.params.id,
       patientId: req.user.id,
-      rating: req.body.rating,
-      comment: req.body.comment
+      rating: Number(req.body.rating),
+      comment: req.body.comment || ''
     });
     res.status(201).json({ success: true, data: feedback });
   } catch (err) {

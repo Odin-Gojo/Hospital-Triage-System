@@ -41,6 +41,10 @@ export function errorHandler(err, req, res, next) {
     if (field === 'email') {
       code = 'EMAIL_EXISTS';
       message = 'An account with this email address already exists.';
+    } else if (err.keyPattern?.patientId && err.keyPattern?.doctorId && err.keyPattern?.date) {
+      statusCode = 400;
+      code = 'DUPLICATE_ACTIVE_TOKEN';
+      message = 'You already hold an active token for this doctor today.';
     } else if (err.keyPattern?.doctorId && err.keyPattern?.date && err.keyPattern?.tokenNumber) {
       code = 'TOKEN_COLLISION';
       message = 'A token collision occurred during queue generation. Please retry.';

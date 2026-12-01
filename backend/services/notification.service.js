@@ -2,13 +2,24 @@
 import { Notification } from '../models/Notification.js';
 import { AppError } from '../middleware/errorHandler.middleware.js';
 
-export async function getMyNotifications(userId) {
-  const notifications = await Notification.find({ userId }).sort({ createdAt: -1 }).limit(50);
-  const unreadCount = await Notification.countDocuments({ userId, isRead: false });
+export async function getMyNotifications(userId, { page, limit } = {}) {
+  const safePage = Math.max(1, Number(page) || 1);
+  const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
+  const skip = page || limit ? (safePage - 1) * safeLimit : 0;
+  const effectiveLimit = page || limit ? safeLimit : 50;
+
+  const [notifications, unreadCount, total] = await Promise.all([
+    Notification.find({ userId }).sort({ createdAt: -1 }).skip(skip).limit(effectiveLimit),
+    Notification.countDocuments({ userId, isRead: false }),
+    Notification.countDocuments({ userId })
+  ]);
 
   return {
     notifications: notifications.map((n) => n.toJSON()),
-    unreadCount
+    unreadCount,
+    total,
+    page: safePage,
+    limit: effectiveLimit
   };
 }
 

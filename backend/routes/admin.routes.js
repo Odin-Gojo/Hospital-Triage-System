@@ -5,8 +5,11 @@ import { requireRole } from '../middleware/roleGuard.middleware.js';
 import { validateBody } from '../middleware/validate.middleware.js';
 import * as settingsService from '../services/settings.service.js';
 import { User } from '../models/User.js';
+import { Appointment } from '../models/Appointment.js';
+import { QueueEvent } from '../models/QueueEvent.js';
 import { logAudit } from '../services/audit.service.js';
 import * as analyticsController from '../controllers/analytics.controller.js';
+import { validateObjectIdParam } from '../middleware/ownership.middleware.js';
 
 const router = Router();
 
@@ -76,6 +79,46 @@ router.get('/patients', async (req, res, next) => {
       total,
       page,
       limit
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Admin patient appointment inspection (S-11 audit-logged)
+router.get('/patients/:id/appointments', validateObjectIdParam('id'), async (req, res, next) => {
+  try {
+    const appointments = await Appointment.find({ patientId: req.params.id })
+      .sort({ createdAt: -1 })
+      .limit(50);
+
+    await logAudit({
+      actorId: req.user.id,
+      actorRole: 'admin',
+      action: 'INSPECT_PATIENT_RECORDS',
+      targetType: 'User',
+      targetId: req.params.id,
+      details: { count: appointments.length },
+      ipAddress: req.ip
+    });
+
+    res.status(200).json({
+      success: true,
+      data: appointments.map((a) => a.toJSON())
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Admin QueueEvents stream
+router.get('/queue-events', async (req, res, next) => {
+  try {
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
+    const events = await QueueEvent.find().sort({ timestamp: -1 }).limit(limit);
+    res.status(200).json({
+      success: true,
+      data: events.map((e) => e.toJSON())
     });
   } catch (err) {
     next(err);

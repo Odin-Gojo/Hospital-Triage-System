@@ -100,7 +100,7 @@ router.post(
   requireAuth,
   requireRole('doctor'),
   requireOwnQueue,
-  validateBody([], ['date']),
+  validateBody([], ['date', 'reason']),
   queueController.pauseQueue
 );
 

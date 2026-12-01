@@ -128,9 +128,21 @@ export async function getMyAppointments(patientId, { page, limit } = {}) {
     .populate('hospitalId', 'name address')
     .sort({ createdAt: -1 });
 
-  if (page && limit) {
-    const skip = (Math.max(1, page) - 1) * Math.min(100, Math.max(1, limit));
-    query.skip(skip).limit(Math.min(100, Math.max(1, limit)));
+  if (page || limit) {
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
+    const skip = (safePage - 1) * safeLimit;
+    const [items, total] = await Promise.all([
+      query.skip(skip).limit(safeLimit),
+      Appointment.countDocuments({ patientId })
+    ]);
+    return {
+      items,
+      total,
+      page: safePage,
+      limit: safeLimit,
+      paginated: true
+    };
   }
 
   return query;

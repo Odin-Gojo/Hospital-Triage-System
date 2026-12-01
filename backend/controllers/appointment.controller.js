@@ -52,10 +52,19 @@ export async function book(req, res, next) {
 
 export async function getMyAppointments(req, res, next) {
   try {
-    const page = parseInt(req.query.page, 10);
-    const limit = parseInt(req.query.limit, 10);
-    const appointments = await appointmentService.getMyAppointments(req.user.id, { page, limit });
-    res.status(200).json({ success: true, data: appointments });
+    const page = req.query.page ? parseInt(req.query.page, 10) : undefined;
+    const limit = req.query.limit ? parseInt(req.query.limit, 10) : undefined;
+    const result = await appointmentService.getMyAppointments(req.user.id, { page, limit });
+    if (result && result.paginated) {
+      return res.status(200).json({
+        success: true,
+        data: result.items,
+        total: result.total,
+        page: result.page,
+        limit: result.limit
+      });
+    }
+    res.status(200).json({ success: true, data: result });
   } catch (err) {
     next(err);
   }

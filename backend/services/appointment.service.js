@@ -5,8 +5,9 @@ import { Doctor } from '../models/Doctor.js';
 import { QueueEvent } from '../models/QueueEvent.js';
 import { Feedback } from '../models/Feedback.js';
 import { Notification } from '../models/Notification.js';
+import { Queue } from '../models/Queue.js';
 import { AppError } from '../middleware/errorHandler.middleware.js';
-import { refreshQueueCounters } from './queueEngine.service.js';
+import { refreshQueueCounters, getOrCreateQueue } from './queueEngine.service.js';
 import { emitQueueUpdated, emitNotification } from '../socket/queueEvents.js';
 
 export async function bookAppointment({
@@ -40,15 +41,26 @@ export async function bookAppointment({
     );
   }
 
-  // S-04: Retry insert up to 3 times on token number collision race
+  // Ensure queue document exists before atomic $inc allocation
+  try {
+    await getOrCreateQueue(doctorId, date);
+  } catch (err) {
+    if (err.code !== 11000) throw err;
+  }
+
+  // S-04: Atomic sequential token allocation + retry up to 3 times on token collision race
   let appointment = null;
   let attempts = 0;
   const maxAttempts = 3;
 
   while (attempts < maxAttempts) {
     attempts++;
-    const lastAppointment = await Appointment.findOne({ doctorId, date }).sort({ tokenNumber: -1 });
-    const tokenNumber = lastAppointment ? lastAppointment.tokenNumber + 1 : 1;
+    const updatedQueue = await Queue.findOneAndUpdate(
+      { doctorId, date },
+      { $inc: { lastToken: 1 } },
+      { new: true }
+    );
+    const tokenNumber = updatedQueue ? updatedQueue.lastToken : 1;
 
     try {
       const newApt = new Appointment({
@@ -79,8 +91,15 @@ export async function bookAppointment({
           'DUPLICATE_ACTIVE_TOKEN'
         );
       }
-      // If token collision race, retry
+      // If token collision race, sync Queue.lastToken and retry
       if (err.code === 11000 && err.keyPattern?.tokenNumber) {
+        const highest = await Appointment.findOne({ doctorId, date }).sort({ tokenNumber: -1 });
+        if (highest) {
+          await Queue.updateOne(
+            { doctorId, date, lastToken: { $lt: highest.tokenNumber } },
+            { $set: { lastToken: highest.tokenNumber } }
+          );
+        }
         if (attempts >= maxAttempts) {
           throw new AppError('Token collision occurred during high traffic. Please retry.', 409, 'TOKEN_COLLISION');
         }

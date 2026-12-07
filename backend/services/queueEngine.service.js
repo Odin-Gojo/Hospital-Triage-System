@@ -52,7 +52,6 @@ export async function getOrCreateQueue(doctorId, date) {
 
 export async function refreshQueueCounters(doctorId, date) {
   const appointments = await Appointment.find({ doctorId, date });
-  const queue = await getOrCreateQueue(doctorId, date);
 
   const counters = {
     waiting: 0,
@@ -97,9 +96,14 @@ export async function refreshQueueCounters(doctorId, date) {
     }
   }
 
-  queue.counters = counters;
-  queue.lastToken = maxToken;
-  await queue.save();
+  await getOrCreateQueue(doctorId, date).catch((err) => {
+    if (err.code !== 11000) throw err;
+  });
+  const queue = await Queue.findOneAndUpdate(
+    { doctorId, date },
+    { $set: { counters }, $max: { lastToken: maxToken } },
+    { new: true }
+  );
   return { queue, appointments };
 }
 
@@ -184,22 +188,34 @@ export async function callNext(doctorId, date, actorId, actorRole = 'doctor', ac
   }
 
   const now = new Date();
-  // S-06: Atomic claim of the next eligible patient in ONE operation
-  const updatedApt = await Appointment.findOneAndUpdate(
-    { doctorId, date, status: 'CHECKED_IN' },
-    { $set: { status: 'CALLED', calledTime: now } },
-    { sort: { priority: -1, tokenNumber: 1 }, new: true }
-  );
+  // S-06 + D5: Atomic claim of the next eligible patient in ONE operation, backed by partial unique index
+  let updatedApt;
+  try {
+    updatedApt = await Appointment.findOneAndUpdate(
+      { doctorId, date, status: 'CHECKED_IN' },
+      { $set: { status: 'CALLED', calledTime: now } },
+      { sort: { priority: -1, tokenNumber: 1 }, new: true }
+    );
+  } catch (err) {
+    if (err.code === 11000) {
+      throw new AppError(
+        'Doctor already has an active patient. Complete or skip before calling next.',
+        409,
+        'ACTIVE_PATIENT_EXISTS'
+      );
+    }
+    throw err;
+  }
 
   if (!updatedApt) {
     throw new AppError('No checked-in patients waiting in the queue.', 404, 'NO_WAITING_PATIENTS');
   }
 
-  // Monotonic update of currentToken (prevent moving backwards on race)
-  if (updatedApt.tokenNumber > (queue.currentToken || 0)) {
-    queue.currentToken = updatedApt.tokenNumber;
-    await queue.save();
-  }
+  // Monotonic atomic update of currentToken (prevent moving backwards on race)
+  await Queue.findOneAndUpdate(
+    { doctorId, date },
+    { $max: { currentToken: updatedApt.tokenNumber } }
+  );
 
   await QueueEvent.create({
     appointmentId: updatedApt._id,

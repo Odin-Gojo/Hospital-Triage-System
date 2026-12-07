@@ -126,4 +126,16 @@ appointmentSchema.index(
   }
 );
 
+// D5: Partial unique index enforcing at most ONE active (CALLED or IN_PROGRESS) patient per doctor per date
+appointmentSchema.index(
+  { doctorId: 1, date: 1 },
+  {
+    unique: true,
+    name: 'single_active_patient_per_doctor_date',
+    partialFilterExpression: {
+      status: { $in: ['CALLED', 'IN_PROGRESS'] }
+    }
+  }
+);
+
 export const Appointment = mongoose.model('Appointment', appointmentSchema);

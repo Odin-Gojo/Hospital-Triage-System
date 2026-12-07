@@ -209,7 +209,7 @@ export async function seedDatabase() {
   const now = new Date();
   const primaryDoc = doctors[0]; // Dr. Robert Chen
 
-  // Create queue for primaryDoc
+  // Create queue for primaryDoc (D5 compliant: single active CALLED token #4)
   await Queue.create({
     doctorId: primaryDoc._id,
     date: today,
@@ -220,8 +220,8 @@ export async function seedDatabase() {
       waiting: 1,
       checkedIn: 1,
       called: 1,
-      inProgress: 1,
-      completed: 2,
+      inProgress: 0,
+      completed: 3,
       skipped: 0,
       cancelled: 0,
       noShow: 0,
@@ -297,8 +297,8 @@ export async function seedDatabase() {
     notes: apt2.notes
   });
 
-  // Token 3: In Progress
-  await Appointment.create({
+  // Token 3: Completed Walk-in (finished before Token #4 was called, honoring D5 single active patient)
+  const apt3 = await Appointment.create({
     patientId: pat2._id,
     patientName: 'Arthur Dent (Walk-in)',
     patientPhone: '9876543299',
@@ -308,14 +308,27 @@ export async function seedDatabase() {
     date: today,
     tokenNumber: 3,
     priority: true,
-    status: 'IN_PROGRESS',
+    status: 'COMPLETED',
     type: 'WALK_IN',
     slotTime: '09:30 AM',
     bookingTime: new Date(now.getTime() - 80 * 60000),
     checkInTime: new Date(now.getTime() - 75 * 60000),
     calledTime: new Date(now.getTime() - 25 * 60000),
     inProgressTime: new Date(now.getTime() - 22 * 60000),
-    notes: 'Undergoing bedside echocardiogram.'
+    completedTime: new Date(now.getTime() - 8 * 60000),
+    notes: 'Bedside echocardiogram normal.'
+  });
+
+  await Consultation.create({
+    appointmentId: apt3._id,
+    doctorId: primaryDoc._id,
+    patientId: pat2._id,
+    startTime: apt3.inProgressTime,
+    endTime: apt3.completedTime,
+    durationMinutes: 14,
+    diagnosis: 'Normal echocardiogram',
+    prescription: 'Annual checkup recommended.',
+    notes: apt3.notes
   });
 
   // Token 4: Called right now (Assigned to test patient John Doe!)

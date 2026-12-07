@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider } from '../context/AuthContext';
 import { NotificationProvider } from '../context/NotificationContext';
 import { QueueProvider } from '../context/QueueContext';
+import ServerStatusBanner from '../components/common/ServerStatusBanner';
 import AppRoutes from './routes';
 
 export default function App() {
@@ -12,6 +13,7 @@ export default function App() {
       <AuthProvider>
         <NotificationProvider>
           <QueueProvider>
+            <ServerStatusBanner />
             <AppRoutes />
           </QueueProvider>
         </NotificationProvider>

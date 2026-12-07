@@ -254,9 +254,13 @@ flowchart LR
 
 ### 5.3 Real-Time Layer
 
-- One Socket.IO **room per doctorId** (`doctor:<id>:<date>`). Clients (patient live-queue page, doctor dashboard, public live display) join the room for the doctor/date they care about.
-- Server emits `QUEUE_UPDATED` (full or diffed queue snapshot) after every state-changing service call, and `NOTIFICATION` directly to a user's personal room (`user:<id>`) for "you're next" / "you've been called" pushes.
-- This is a drop-in replacement for Phase 1's `realtime.js` pub-sub — same event names, same payload shape, so `QueueContext` on the frontend barely changes.
+- Segmented Socket.IO room model:
+  - `staff:doctor:<id>:<date>`: authenticated doctor owning `linkedDoctorId == id`, receptionist, or admin. Receives full appointment objects (`notes` stripped for receptionists).
+  - `doctor:<id>:<date>`: any authenticated user (patients). Receives strictly PII-free summary (`tokenNumber`, `status`, `slotTime`, counters, `currentToken`, queue status — no `patientName`, `patientPhone`, `notes`, or `priority`).
+  - `live:<id>`: public waiting-room board (anonymous permitted). Receives strictly PII-free summary.
+  - `user:<id>`: personal authenticated room automatically joined from verified JWT for `NOTIFICATION` pushes.
+- Unauthorized room join requests are rejected with `JOIN_DENIED`.
+- Server emits `QUEUE_UPDATED` after every state-changing service call (including cancellation and automatic `NO_SHOW` sweeps) and `NOTIFICATION` directly to `user:<id>`.
 
 ### 5.4 Data Layer — Entity Relationships
 

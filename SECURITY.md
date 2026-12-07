@@ -176,12 +176,15 @@ This is cheap to add now and expensive to retrofit later — included from the b
 This is the concrete shape `middleware/auth.middleware.js` and `middleware/roleGuard.middleware.js` (ARCHITECTURE.md §11) should take, so every route applies the same pattern rather than reinventing checks per-controller:
 
 ```js
-// Pattern, not full implementation
-function requireAuth(req, res, next) {
+// Actual pattern enforced in backend/middleware/auth.middleware.js & ownership.middleware.js
+async function requireAuth(req, res, next) {
   const token = extractBearerToken(req);
   if (!token) return res.status(401).json(errorEnvelope('UNAUTHORIZED', 'Missing token'));
   try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET); // { userId, role, iat, exp }
+    const decoded = jwt.verify(token, process.env.JWT_SECRET); // { userId, role, linkedDoctorId, iat, exp }
+    const user = await User.findById(decoded.userId).select('status role linkedDoctorId');
+    if (!user || user.status !== 'active') return res.status(401).json(errorEnvelope('UNAUTHORIZED', 'Inactive user'));
+    req.user = { id: user._id.toString(), role: user.role, linkedDoctorId: user.linkedDoctorId?.toString() || null };
     next();
   } catch {
     return res.status(401).json(errorEnvelope('UNAUTHORIZED', 'Invalid or expired token'));
@@ -197,8 +200,9 @@ function requireRole(...allowedRoles) {
   };
 }
 
-// Row-level scoping happens INSIDE the service, not the middleware —
-// e.g. appointmentService.getMine(req.user.userId), never a generic getAll() filtered after the fact.
+// Ownership guards (requireOwnQueue / requireOwnDoctorSchedule) enforce doctorId === req.user.linkedDoctorId,
+// failing closed if linkedDoctorId is null. Walk-in accounts carry a random unrecoverable bcrypt secret + isWalkIn:true
+// and cannot log in directly. Priority may only be assigned by reception/admin endpoints.
 ```
 
 Route files compose these explicitly and visibly, e.g.:

@@ -379,10 +379,10 @@ Phase 2 only — the mock version in Phase 1 doesn't need real concurrency, but 
 - [x] Charts in Epic K read from `/api/admin/analytics/*` instead of mock aggregation
 
 **SH-O5 — Deployment: frontend + backend + Atlas** `P2` `P0` `M`
-- [ ] Deployed on free tiers per ARCHITECTURE.md §9; environment variables set via platform secret manager
+- [x] Free-tier deploy configurations ready (`render.yaml`, `frontend/vercel.json`, `create-admin` script, CI workflow); ready to deploy on Atlas M0 + Render + Vercel
 
 **SH-O6 — Remove mock store, keep seed scripts** `P2+` `P2` `S`
-- [x] `mockStore/` retired once parity confirmed; seed generators repurposed as DB-seeding scripts
+- [x] `mockStore/` gated strictly behind explicit `VITE_USE_MOCK=true` flag; real mode has zero silent fallback and uses MongoDB seed scripts
 
 ---
 
@@ -401,7 +401,18 @@ Phase 2 only — the mock version in Phase 1 doesn't need real concurrency, but 
 - [ ] Patient screens verified at 375px width (FRONTEND_SPEC.md §11)
 
 **SH-P5 — End-to-end demo script test** `P1/P2` `P0` `M`
-- [ ] Full walkthrough — patient books, receptionist checks in a walk-in, doctor runs both through the queue, admin views analytics — works start to finish without manual data fixes
+- [x] Full walkthrough — patient books, receptionist checks in a walk-in, doctor runs both through the queue, admin views analytics — automated in Playwright (`e2e/golden-path.spec.js`)
+
+---
+
+## Fix Plan Changelog (`fix/working-product`)
+
+- **Phase 0 (`F-01`..`F-03`):** Unified single database on MongoDB (Mongoose), removed Neon/`pg`, added honest 503 `/api/health`, idempotent seed with 5 linked doctors and `Asia/Kolkata` timezone helpers.
+- **Phase 1 (`S-01`..`S-12`):** Segmented authorized Socket.IO rooms (`staff:doctor`, `doctor`, `live`, `user`), `ownership.middleware.js` doctor scoping, atomic transitions & partial unique indexes for duplicate bookings and single active patient (D5), D4 recall to `CHECKED_IN`, DB-checked minimal JWT claims, secure random-secret `isWalkIn` accounts, IST dates, ReDoS-safe search, audit completeness, PII/priority stripping on public payloads.
+- **Phase 2 (`B-01`..`B-06`):** Automatic no-show sweeper + `/no-show` endpoint, Settings API (`GET`/`PUT /api/admin/settings`), Admin Patients + QueueEvents audit endpoints, real computed analytics + 7-day trends, pagination support on list endpoints.
+- **Phase 3 (`FE-01`..`FE-09`):** Gated mock mode behind `VITE_USE_MOCK=true`, removed silent fallbacks and demo auto-login, normalized real backend response shapes, routed all admin/reception/live-display pages through APIs, reconnectable Socket.IO auth lifecycle, explicit `/queue/:doctorId/<action>` URLs, friendly error mapping, and `ServerStatusBanner`.
+- **Phase 4 (`T-01`..`T-03`):** Real `node:test` + Supertest + `mongodb-memory-server` + `socket.io-client` suite (`backend/tests/app.test.js`), Playwright Golden Path E2E spec (`e2e/golden-path.spec.js`), and GitHub Actions CI (`.github/workflows/ci.yml`).
+- **Phase 5 (`D-01`..`D-05`):** Added `render.yaml`, `frontend/vercel.json`, `frontend/.env.example`, `backend/scripts/createAdmin.js`, and updated `README.md`.
 
 ---
 

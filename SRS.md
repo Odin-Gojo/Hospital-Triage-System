@@ -330,7 +330,7 @@ stateDiagram-v2
     CALLED --> IN_PROGRESS: doctor starts consultation
     CALLED --> SKIPPED: doctor skips
     CALLED --> NO_SHOW: grace period elapses
-    SKIPPED --> CALLED: doctor recalls
+    SKIPPED --> CHECKED_IN: doctor recalls (re-enters pool)
     IN_PROGRESS --> COMPLETED: doctor completes
     COMPLETED --> [*]
     CANCELLED --> [*]

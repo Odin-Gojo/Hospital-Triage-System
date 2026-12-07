@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: smart-hospital-api
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm ci
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_EXPIRES_IN
+        value: 2h
+      - key: HOSPITAL_TZ
+        value: Asia/Kolkata
+      - key: NO_SHOW_GRACE_MINUTES
+        value: "10"
+      - key: APPROACHING_TURN_THRESHOLD
+        value: "2"
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGIN
+        sync: false

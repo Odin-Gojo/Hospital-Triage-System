@@ -1,35 +1,55 @@
 // frontend/src/pages/receptionist/QueueMonitor.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { getAllActiveQueues } from '../../services/api/receptionApi';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
-import Badge from '../../components/common/Badge';
+import ErrorBanner from '../../components/common/ErrorBanner';
 import Button from '../../components/common/Button';
 import realtime from '../../services/realtime';
-import { Tv, Clock, Users, RefreshCw, Stethoscope, ArrowRight } from 'lucide-react';
+import { Tv, RefreshCw, ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 export default function QueueMonitor() {
   const [queues, setQueues] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  const fetchQueues = async () => {
+  const fetchQueues = useCallback(async () => {
     try {
+      setError(null);
       const res = await getAllActiveQueues();
-      setQueues(res.data);
+      setQueues(res.data || []);
     } catch (err) {
-      console.error('Failed to sync queue monitor', err);
+      setError(err.message || 'Failed to sync queue monitor.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchQueues();
-    const unsub = realtime.subscribeGlobal(() => {
-      fetchQueues();
-    });
-    return () => unsub();
-  }, []);
+  }, [fetchQueues]);
+
+  const doctorIdsKey = queues
+    .map((q) => q.doctor?.id)
+    .filter(Boolean)
+    .join(',');
+
+  useEffect(() => {
+    if (!doctorIdsKey) return undefined;
+    const unsubs = doctorIdsKey
+      .split(',')
+      .filter(Boolean)
+      .map((docId) =>
+        realtime.subscribeDoctor(
+          docId,
+          () => {
+            fetchQueues();
+          },
+          { mode: 'staff' }
+        )
+      );
+    return () => unsubs.forEach((fn) => fn());
+  }, [doctorIdsKey, fetchQueues]);
 
   return (
     <div className="space-y-6 text-left">
@@ -50,13 +70,15 @@ export default function QueueMonitor() {
           <Button size="sm" variant="outline" icon={RefreshCw} onClick={fetchQueues}>
             Refresh
           </Button>
-          <Link to="/live-display/doc-1" target="_blank">
+          <Link to="/live-display" target="_blank">
             <Button size="sm" variant="secondary" icon={Tv}>
               Open Public TV Board
             </Button>
           </Link>
         </div>
       </div>
+
+      {error && <ErrorBanner error={error} onRetry={fetchQueues} />}
 
       {loading ? (
         <LoadingSpinner message="Syncing hospital OPD lines..." />

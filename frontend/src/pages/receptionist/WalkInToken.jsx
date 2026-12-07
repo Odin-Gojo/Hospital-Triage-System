@@ -1,5 +1,6 @@
 // frontend/src/pages/receptionist/WalkInToken.jsx
 import React, { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { getDoctors } from '../../services/api/doctorApi';
 import { registerWalkIn } from '../../services/api/receptionApi';
 import Input from '../../components/common/Input';
@@ -8,16 +9,19 @@ import Button from '../../components/common/Button';
 import TokenStub from '../../components/queue/TokenStub';
 import ErrorBanner from '../../components/common/ErrorBanner';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
-import { Ticket, User, Phone, Stethoscope, Sparkles, Printer, PlusCircle } from 'lucide-react';
+import { Ticket, User, Phone, Sparkles, Printer, PlusCircle } from 'lucide-react';
 
 export default function WalkInToken() {
+  const location = useLocation();
+  const prefill = location.state || {};
+
   const [doctors, setDoctors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
+  const [name, setName] = useState(prefill.name || '');
+  const [phone, setPhone] = useState(prefill.phone || '');
   const [selectedDoctorId, setSelectedDoctorId] = useState('');
   const [priority, setPriority] = useState(false);
   const [notes, setNotes] = useState('');
@@ -28,13 +32,14 @@ export default function WalkInToken() {
     async function loadDocs() {
       try {
         setLoading(true);
+        setError(null);
         const res = await getDoctors();
-        setDoctors(res.data);
-        if (res.data.length > 0) {
+        setDoctors(res.data || []);
+        if ((res.data || []).length > 0) {
           setSelectedDoctorId(res.data[0].id);
         }
       } catch (err) {
-        console.error('Failed to load doctors', err);
+        setError(err.message || 'Failed to load physicians directory.');
       } finally {
         setLoading(false);
       }
@@ -59,7 +64,15 @@ export default function WalkInToken() {
         priority,
         notes
       });
-      setGeneratedAppointment(res.data);
+      const selectedDoctor = doctors.find((d) => d.id === selectedDoctorId) || null;
+      setGeneratedAppointment({
+        ...res.data,
+        doctor: res.data.doctor || selectedDoctor,
+        department: res.data.department || selectedDoctor?.department || null,
+        doctorName: res.data.doctorName || selectedDoctor?.name || 'Doctor',
+        departmentName: res.data.departmentName || selectedDoctor?.department?.name || '',
+        roomNumber: res.data.roomNumber || selectedDoctor?.roomNumber || ''
+      });
     } catch (err) {
       setError(err.message || 'Token generation failed');
     } finally {
@@ -147,7 +160,6 @@ export default function WalkInToken() {
               required
             />
 
-            {/* Emergency Priority Toggle (PRD §6.2 / SRS FR-S2) */}
             <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 text-left">
               <label className="flex items-start gap-3 cursor-pointer">
                 <input

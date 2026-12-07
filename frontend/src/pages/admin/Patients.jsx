@@ -1,55 +1,61 @@
 // frontend/src/pages/admin/Patients.jsx
-import React, { useState, useEffect } from 'react';
-import { getStoredState, saveStoredState } from '../../services/mockStore/initialStore';
+import React, { useState, useEffect, useCallback } from 'react';
+import { getAdminPatients, getPatientAppointmentsForAudit } from '../../services/api/patientsApi';
 import { useAuth } from '../../context/AuthContext';
 import Button from '../../components/common/Button';
 import Modal from '../../components/common/Modal';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
+import ErrorBanner from '../../components/common/ErrorBanner';
 import Badge from '../../components/common/Badge';
-import { Users, Search, History, ShieldAlert, Phone, Mail } from 'lucide-react';
-import { formatDateTime } from '../../utils/formatTime';
+import { Search, History, ShieldAlert } from 'lucide-react';
 
 export default function AdminPatients() {
   const { currentUser } = useAuth();
   const [patients, setPatients] = useState([]);
-  const [appointments, setAppointments] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
   const [selectedPatient, setSelectedPatient] = useState(null);
-  const [auditNotice, setAuditNotice] = useState(false);
+  const [patientAppointments, setPatientAppointments] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
+  const loadPatients = useCallback(async (targetPage = page, query = search) => {
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await getAdminPatients({ page: targetPage, limit: 20, q: query });
+      setPatients(res.data || []);
+      setTotal(res.total ?? (res.data || []).length);
+    } catch (err) {
+      setError(err.message || 'Failed to load patients directory.');
+    } finally {
+      setLoading(false);
+    }
+  }, [page, search]);
 
   useEffect(() => {
-    const store = getStoredState();
-    const patientUsers = (store.users || []).filter((u) => u.role === 'patient');
-    setPatients(patientUsers);
-    setAppointments(store.appointments || []);
-  }, []);
+    const timer = setTimeout(() => {
+      loadPatients(page, search);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [page, search, loadPatients]);
 
-  const handleInspectPatient = (patient) => {
-    // Log inspection access to AuditLog per SECURITY.md §4.2 & §7 / TICKETS SH-J4
-    const store = getStoredState();
-    const auditRecord = {
-      id: `aud-${Date.now()}`,
-      actorId: currentUser?.id || 'admin',
-      actorRole: 'admin',
-      action: 'INSPECT_PATIENT_RECORDS',
-      targetType: 'User',
-      targetId: patient.id,
-      details: `Admin inspected patient appointment history for ${patient.name}`,
-      timestamp: new Date().toISOString()
-    };
-    store.auditLogs.push(auditRecord);
-    saveStoredState(store);
-
+  const handleInspectPatient = async (patient) => {
     setSelectedPatient(patient);
-    setAuditNotice(true);
+    setPatientAppointments([]);
+    try {
+      setLoadingHistory(true);
+      const res = await getPatientAppointmentsForAudit(patient.id);
+      setPatientAppointments(res.data || []);
+    } catch (err) {
+      setError(err.message || 'Failed to load patient audit records.');
+    } finally {
+      setLoadingHistory(false);
+    }
   };
-
-  const filtered = patients.filter(
-    (p) =>
-      p.name.toLowerCase().includes(search.toLowerCase()) ||
-      (p.phone && p.phone.includes(search)) ||
-      (p.email && p.email.toLowerCase().includes(search.toLowerCase()))
-  );
 
   return (
     <div className="space-y-6 text-left">
@@ -62,7 +68,7 @@ export default function AdminPatients() {
             Registered Patients Directory
           </h1>
           <p className="text-xs text-slate-500">
-            Read-mostly patient directory. Access to full patient consultation history is audit-logged.
+            Read-mostly patient directory ({total} total). Access to patient records is audit-logged.
           </p>
         </div>
 
@@ -72,57 +78,96 @@ export default function AdminPatients() {
             type="text"
             placeholder="Search patient by name, phone, or email..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setPage(1);
+              setSearch(e.target.value);
+            }}
             className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-teal-500"
           />
         </div>
       </div>
 
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500 uppercase tracking-wider font-mono">
-                <th className="py-3 px-4">Patient Name</th>
-                <th className="py-3 px-4">Phone Contact</th>
-                <th className="py-3 px-4">Email</th>
-                <th className="py-3 px-4">Role / Status</th>
-                <th className="py-3 px-4 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filtered.map((p) => (
-                <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="py-3.5 px-4 font-semibold text-slate-900 font-display">
-                    {p.name}
-                  </td>
-                  <td className="py-3.5 px-4 font-mono text-slate-600">
-                    {p.phone || 'N/A'}
-                  </td>
-                  <td className="py-3.5 px-4 text-slate-600">
-                    {p.email}
-                  </td>
-                  <td className="py-3.5 px-4">
-                    <span className="px-2 py-0.5 rounded text-[11px] font-bold uppercase bg-teal-50 text-teal-800 border border-teal-200">
-                      {p.status || 'Active'}
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-4 text-right">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={History}
-                      onClick={() => handleInspectPatient(p)}
-                    >
-                      Audit View
-                    </Button>
-                  </td>
+      {error && <ErrorBanner error={error} onRetry={() => loadPatients(page, search)} />}
+
+      {loading ? (
+        <LoadingSpinner message="Loading registered patients..." />
+      ) : (
+        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500 uppercase tracking-wider font-mono">
+                  <th className="py-3 px-4">Patient Name</th>
+                  <th className="py-3 px-4">Phone Contact</th>
+                  <th className="py-3 px-4">Email</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Action</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {patients.length === 0 ? (
+                  <tr>
+                    <td colSpan="5" className="py-8 text-center text-slate-400">
+                      No patient records match your search.
+                    </td>
+                  </tr>
+                ) : (
+                  patients.map((p) => (
+                    <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-3.5 px-4 font-semibold text-slate-900 font-display">
+                        {p.name}
+                      </td>
+                      <td className="py-3.5 px-4 font-mono text-slate-600">
+                        {p.phone || 'N/A'}
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-600">
+                        {p.email}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span className="px-2 py-0.5 rounded text-[11px] font-bold uppercase bg-teal-50 text-teal-800 border border-teal-200">
+                          {p.status || 'Active'}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon={History}
+                          onClick={() => handleInspectPatient(p)}
+                        >
+                          Audit View
+                        </Button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
+
+      {total > 20 && (
+        <div className="flex items-center justify-end gap-2 text-xs">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            Previous
+          </Button>
+          <span className="font-mono text-slate-600">Page {page}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={page * 20 >= total}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            Next
+          </Button>
+        </div>
+      )}
 
       {/* Patient Detail & Audit Inspection Modal */}
       <Modal
@@ -148,10 +193,13 @@ export default function AdminPatients() {
               <h4 className="text-xs font-bold uppercase font-mono text-slate-700 mb-2">
                 Patient Consultation History
               </h4>
-              <div className="space-y-2 max-h-48 overflow-y-auto">
-                {appointments
-                  .filter((a) => a.patientId === selectedPatient.id)
-                  .map((apt) => (
+              {loadingHistory ? (
+                <LoadingSpinner message="Loading patient consultation logs..." />
+              ) : patientAppointments.length === 0 ? (
+                <p className="text-xs text-slate-500">No appointments logged for this patient.</p>
+              ) : (
+                <div className="space-y-2 max-h-48 overflow-y-auto">
+                  {patientAppointments.map((apt) => (
                     <div
                       key={apt.id}
                       className="p-3 rounded-xl border border-slate-200 text-xs flex items-center justify-between"
@@ -163,7 +211,8 @@ export default function AdminPatients() {
                       <Badge status={apt.status} size="sm" />
                     </div>
                   ))}
-              </div>
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end pt-2 border-t border-slate-100">

@@ -1,51 +1,78 @@
 // frontend/src/pages/admin/Dashboard.jsx
 import React, { useState, useEffect } from 'react';
-import { getOverviewStats } from '../../services/api/analyticsApi';
-import { getStoredState } from '../../services/mockStore/initialStore';
+import {
+  getOverviewStats,
+  getPeakHoursData,
+  getTrends,
+  getRecentQueueEvents
+} from '../../services/api/analyticsApi';
 import StatCard from '../../components/cards/StatCard';
 import WaitTimeChart from '../../components/charts/WaitTimeChart';
 import PeakHoursChart from '../../components/charts/PeakHoursChart';
 import Button from '../../components/common/Button';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
+import ErrorBanner from '../../components/common/ErrorBanner';
 import {
   Activity,
   Users,
   Clock,
   CheckCircle2,
   AlertTriangle,
-  Building2,
-  Stethoscope,
-  BarChart3,
-  ArrowRight
+  BarChart3
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { formatDateTime } from '../../utils/formatTime';
 
 export default function AdminDashboard() {
   const [stats, setStats] = useState(null);
+  const [peakHours, setPeakHours] = useState([]);
+  const [trends, setTrends] = useState([]);
   const [recentEvents, setRecentEvents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const loadData = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const [statsRes, peakRes, trendsRes, eventsRes] = await Promise.all([
+        getOverviewStats(),
+        getPeakHoursData(),
+        getTrends(7),
+        getRecentQueueEvents(8)
+      ]);
+      setStats(statsRes.data);
+      setPeakHours(peakRes.data || []);
+      setTrends(trendsRes.data || []);
+      setRecentEvents(eventsRes.data || []);
+    } catch (err) {
+      setError(err.message || 'Failed to load admin analytics.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    async function loadData() {
-      try {
-        setLoading(true);
-        const res = await getOverviewStats();
-        setStats(res.data);
-        const store = getStoredState();
-        setRecentEvents((store.queueEvents || []).slice(-6).reverse());
-      } catch (err) {
-        console.error('Failed to load admin stats', err);
-      } finally {
-        setLoading(false);
-      }
-    }
     loadData();
   }, []);
 
-  if (loading || !stats) {
+  if (loading) {
     return <LoadingSpinner message="Calculating operational queue analytics..." />;
   }
+
+  if (error || !stats) {
+    return <ErrorBanner error={error || 'Unable to load dashboard analytics.'} onRetry={loadData} />;
+  }
+
+  const waitDisplay = stats.avgWaitMinutes === null || stats.avgWaitMinutes === undefined
+    ? 'No data yet'
+    : `~${stats.avgWaitMinutes}m`;
+
+  const waitChartData = trends.map((t) => ({
+    time: t.date,
+    wait: t.total,
+    target: t.completed
+  }));
 
   return (
     <div className="space-y-8 text-left">
@@ -69,7 +96,7 @@ export default function AdminDashboard() {
         </Link>
       </div>
 
-      {/* KPI Cards (TICKETS SH-K1) */}
+      {/* KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <StatCard
           title="Total Tokens Today"
@@ -77,15 +104,13 @@ export default function AdminDashboard() {
           subtitle="Walk-in + Online"
           icon={Users}
           color="teal"
-          trend={{ value: '+14%', isPositive: true }}
         />
         <StatCard
           title="Average Wait Time"
-          value={`~${stats.avgWaitMinutes}m`}
+          value={waitDisplay}
           subtitle="From check-in to call"
           icon={Clock}
           color="blue"
-          trend={{ value: '-8%', isPositive: true }}
         />
         <StatCard
           title="Consultations Done"
@@ -100,14 +125,13 @@ export default function AdminDashboard() {
           subtitle={`Cancellation: ${stats.cancelRate}`}
           icon={AlertTriangle}
           color="amber"
-          trend={{ value: '-3.2%', isPositive: true }}
         />
       </div>
 
       {/* Analytics Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <WaitTimeChart />
-        <PeakHoursChart />
+        <WaitTimeChart data={waitChartData} />
+        <PeakHoursChart data={peakHours} />
       </div>
 
       {/* Recent QueueEvents Audit Trail */}
@@ -124,23 +148,32 @@ export default function AdminDashboard() {
           </span>
         </div>
 
-        <div className="divide-y divide-slate-100 text-xs">
-          {recentEvents.map((evt) => (
-            <div key={evt.id} className="py-2.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800">
-                  {evt.eventType}
-                </span>
-                <span className="text-slate-700">
-                  Apt: <strong className="font-mono">{evt.appointmentId}</strong> transitioned to <strong className="font-mono text-teal-700">{evt.newStatus}</strong>
+        {recentEvents.length === 0 ? (
+          <p className="text-xs text-slate-500 py-4">No queue transitions logged yet.</p>
+        ) : (
+          <div className="divide-y divide-slate-100 text-xs">
+            {recentEvents.map((evt) => (
+              <div key={evt.id} className="py-2.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800">
+                    {evt.eventType}
+                  </span>
+                  <span className="text-slate-700">
+                    {evt.appointmentId ? (
+                      <>Apt: <strong className="font-mono">{evt.appointmentId}</strong> transitioned to{' '}</>
+                    ) : (
+                      <>Queue transitioned to{' '}</>
+                    )}
+                    <strong className="font-mono text-teal-700">{evt.newStatus}</strong>
+                  </span>
+                </div>
+                <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                  {formatDateTime(evt.timestamp)}
                 </span>
               </div>
-              <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                {formatDateTime(evt.timestamp)}
-              </span>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,13 +1,12 @@
 // frontend/src/pages/receptionist/CheckIn.jsx
 import React, { useState } from 'react';
-import { searchPatients, checkInPatient } from '../../services/api/receptionApi';
-import TokenStub from '../../components/queue/TokenStub';
+import { searchCheckInAppointments, checkInPatient } from '../../services/api/receptionApi';
 import Input from '../../components/common/Input';
 import Button from '../../components/common/Button';
 import Badge from '../../components/common/Badge';
 import EmptyState from '../../components/common/EmptyState';
 import ErrorBanner from '../../components/common/ErrorBanner';
-import { Search, CheckCircle, QrCode, UserCheck, AlertCircle } from 'lucide-react';
+import { Search, CheckCircle, UserCheck } from 'lucide-react';
 
 export default function ReceptionCheckIn() {
   const [query, setQuery] = useState('');
@@ -25,8 +24,8 @@ export default function ReceptionCheckIn() {
       setSearching(true);
       setError(null);
       setSuccessMsg(null);
-      const res = await searchPatients(query);
-      setResults(res.data);
+      const res = await searchCheckInAppointments(query);
+      setResults(res.data || []);
     } catch (err) {
       setError(err.message || 'Search failed');
     } finally {
@@ -40,7 +39,6 @@ export default function ReceptionCheckIn() {
       setError(null);
       const res = await checkInPatient(appointmentId);
       setSuccessMsg(`Token #${res.data.tokenNumber} (${res.data.patientName}) successfully checked in!`);
-      // Update local item status
       setResults((prev) =>
         prev.map((item) => (item.id === appointmentId ? { ...item, status: 'CHECKED_IN' } : item))
       );
@@ -61,7 +59,7 @@ export default function ReceptionCheckIn() {
           Patient Arrival Check-In Desk
         </h1>
         <p className="text-xs text-slate-500">
-          Search patient by name, phone number, token ID, or scan their digital QR payload.
+          Search patient by name, phone number, token number, or appointment reference.
         </p>
       </div>
 
@@ -78,7 +76,7 @@ export default function ReceptionCheckIn() {
         <form onSubmit={handleSearch} className="flex gap-3">
           <div className="flex-1">
             <Input
-              placeholder="Search token # (e.g. 7), patient name, or phone number..."
+              placeholder="Search token # (e.g. 6), patient name, or phone number..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               icon={Search}
@@ -89,33 +87,6 @@ export default function ReceptionCheckIn() {
             Search Patient
           </Button>
         </form>
-
-        <div className="mt-3 flex items-center gap-2 text-xs text-slate-400 font-mono">
-          <span>Quick search examples:</span>
-          <button
-            type="button"
-            onClick={() => { setQuery('7'); }}
-            className="text-teal-600 hover:underline"
-          >
-            Token #7 (Waiting)
-          </button>
-          <span>•</span>
-          <button
-            type="button"
-            onClick={() => { setQuery('Wanda'); }}
-            className="text-teal-600 hover:underline"
-          >
-            Wanda Maximoff
-          </button>
-          <span>•</span>
-          <button
-            type="button"
-            onClick={() => { setQuery('John'); }}
-            className="text-teal-600 hover:underline"
-          >
-            Johnathan Doe
-          </button>
-        </div>
       </div>
 
       {/* Results List */}
@@ -152,7 +123,7 @@ export default function ReceptionCheckIn() {
                       <Badge status={apt.status} size="sm" />
                     </div>
                     <p className="text-xs text-slate-500">
-                      Phone: {apt.patientPhone} • Slot: {apt.slotTime} ({apt.date}) • Doctor: {apt.doctorId}
+                      Phone: {apt.patientPhone} • Slot: {apt.slotTime} ({apt.date}) • {apt.doctorName || apt.doctor?.name || apt.doctorId}
                     </p>
                   </div>
 

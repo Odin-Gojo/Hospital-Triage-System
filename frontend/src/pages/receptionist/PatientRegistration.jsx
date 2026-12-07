@@ -1,61 +1,59 @@
 // frontend/src/pages/receptionist/PatientRegistration.jsx
 import React, { useState } from 'react';
-import { getStoredState, saveStoredState } from '../../services/mockStore/initialStore';
+import { searchPatients } from '../../services/api/receptionApi';
 import Input from '../../components/common/Input';
 import Button from '../../components/common/Button';
 import ErrorBanner from '../../components/common/ErrorBanner';
-import { User, Phone, Mail, UserPlus, CheckCircle2, AlertTriangle, ArrowRight } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { User, Phone, Mail, UserPlus, AlertTriangle, ArrowRight } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
 
 export default function ReceptionPatientRegistration() {
+  const navigate = useNavigate();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [existingUser, setExistingUser] = useState(null);
-  const [createdUser, setCreatedUser] = useState(null);
+  const [checking, setChecking] = useState(false);
   const [error, setError] = useState(null);
 
-  const handlePhoneBlur = () => {
-    if (!phone.trim()) return;
-    const store = getStoredState();
-    const found = store.users.find((u) => u.phone === phone.trim());
-    if (found) {
-      setExistingUser(found);
-    } else {
+  const handlePhoneBlur = async () => {
+    const cleanPhone = phone.trim();
+    if (cleanPhone.length < 4) {
       setExistingUser(null);
+      return;
+    }
+
+    try {
+      setChecking(true);
+      setError(null);
+      const res = await searchPatients(cleanPhone);
+      const matches = res.data || [];
+      const exactOrFirst =
+        matches.find((u) => (u.phone || '').includes(cleanPhone.replace(/\D/g, '').slice(-10))) ||
+        matches[0] ||
+        null;
+      setExistingUser(exactOrFirst);
+    } catch (err) {
+      setError(err.message || 'Unable to verify existing patient records.');
+    } finally {
+      setChecking(false);
     }
   };
 
-  const handleRegister = (e) => {
+  const handleProceed = (e) => {
     e.preventDefault();
     if (!name.trim() || !phone.trim()) {
       setError('Name and phone number are required.');
       return;
     }
 
-    const store = getStoredState();
-    // Duplicate check per SH-I2
-    const found = store.users.find((u) => u.phone === phone.trim());
-    if (found) {
-      setExistingUser(found);
-      setError('A patient profile with this phone number already exists.');
-      return;
-    }
-
-    const newUser = {
-      id: `u-pat-${Date.now()}`,
-      name: name.trim(),
-      phone: phone.trim(),
-      email: email.trim() || `${phone.trim()}@walkin.hospital.local`,
-      role: 'patient',
-      status: 'active',
-      createdAt: new Date().toISOString()
-    };
-
-    store.users.push(newUser);
-    saveStoredState(store);
-    setCreatedUser(newUser);
-    setError(null);
+    navigate('/receptionist/walk-in', {
+      state: {
+        name: existingUser ? existingUser.name : name.trim(),
+        phone: existingUser ? existingUser.phone : phone.trim(),
+        email: email.trim()
+      }
+    });
   };
 
   return (
@@ -68,7 +66,7 @@ export default function ReceptionPatientRegistration() {
           Register Walk-In Patient
         </h1>
         <p className="text-xs text-slate-500">
-          Create permanent patient profile with automatic duplicate phone detection.
+          Automatic duplicate phone detection before issuing a walk-in token.
         </p>
       </div>
 
@@ -81,89 +79,62 @@ export default function ReceptionPatientRegistration() {
             <span>Existing Patient Found in System!</span>
           </div>
           <p>
-            Patient <strong className="text-amber-950">{existingUser.name}</strong> is already registered under {existingUser.phone}.
+            Patient <strong className="text-amber-950">{existingUser.name}</strong> is already registered under {existingUser.phone}. Reusing this profile avoids duplicates.
           </p>
-          <Link to="/receptionist/walk-in">
+          <Link
+            to="/receptionist/walk-in"
+            state={{ name: existingUser.name, phone: existingUser.phone }}
+          >
             <Button size="sm" variant="warning" className="mt-1" icon={ArrowRight}>
-              Proceed Directly to Token Issuer
+              Use Existing Profile & Issue Token
             </Button>
           </Link>
         </div>
       )}
 
-      {createdUser ? (
-        <div className="p-6 bg-white rounded-3xl border border-slate-200 shadow-sm text-center space-y-4">
-          <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto" />
-          <h3 className="text-lg font-bold font-display text-slate-900">
-            Patient Registered Successfully!
-          </h3>
-          <p className="text-xs text-slate-500">
-            Profile created for {createdUser.name} ({createdUser.phone}). ID: {createdUser.id}
-          </p>
-          <div className="pt-2 flex justify-center gap-2">
-            <Link to="/receptionist/walk-in">
-              <Button variant="primary" size="md">
-                Issue Queue Token Now
-              </Button>
-            </Link>
-            <Button
-              variant="outline"
-              size="md"
-              onClick={() => {
-                setCreatedUser(null);
-                setName('');
-                setPhone('');
-                setEmail('');
-              }}
-            >
-              Register Another
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-sm">
-          <form onSubmit={handleRegister} className="space-y-4">
-            <Input
-              label="Contact Phone Number"
-              type="tel"
-              icon={Phone}
-              placeholder="e.g. 9876543210"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              onBlur={handlePhoneBlur}
-              required
-            />
+      <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-sm">
+        <form onSubmit={handleProceed} className="space-y-4">
+          <Input
+            label="Contact Phone Number"
+            type="tel"
+            icon={Phone}
+            placeholder="e.g. 9876543210"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            onBlur={handlePhoneBlur}
+            required
+          />
 
-            <Input
-              label="Full Name"
-              icon={User}
-              placeholder="e.g. Bruce Wayne"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
+          <Input
+            label="Full Name"
+            icon={User}
+            placeholder="e.g. Bruce Wayne"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+          />
 
-            <Input
-              label="Email Address (Optional)"
-              type="email"
-              icon={Mail}
-              placeholder="patient@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
+          <Input
+            label="Email Address (Optional)"
+            type="email"
+            icon={Mail}
+            placeholder="patient@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
 
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              icon={UserPlus}
-              className="w-full"
-            >
-              Save Patient Profile
-            </Button>
-          </form>
-        </div>
-      )}
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            icon={UserPlus}
+            isLoading={checking}
+            className="w-full"
+          >
+            Proceed to Walk-In Token Issuer
+          </Button>
+        </form>
+      </div>
     </div>
   );
 }

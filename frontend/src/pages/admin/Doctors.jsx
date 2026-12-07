@@ -1,20 +1,24 @@
 // frontend/src/pages/admin/Doctors.jsx
 import React, { useState, useEffect } from 'react';
 import { getDoctors, createDoctor, updateDoctor } from '../../services/api/doctorApi';
-import { getDepartments } from '../../services/api/hospitalApi';
+import { getDepartments, getHospitals } from '../../services/api/hospitalApi';
 import Button from '../../components/common/Button';
 import Modal from '../../components/common/Modal';
 import Input from '../../components/common/Input';
 import Select from '../../components/common/Select';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
-import { Stethoscope, Plus, Edit2, Star, Clock, MapPin } from 'lucide-react';
+import ErrorBanner from '../../components/common/ErrorBanner';
+import { Plus, Edit2 } from 'lucide-react';
 
 export default function AdminDoctors() {
   const [doctors, setDoctors] = useState([]);
   const [departments, setDepartments] = useState([]);
+  const [hospitals, setHospitals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingDoc, setEditingDoc] = useState(null);
+  const [saving, setSaving] = useState(false);
 
   const [name, setName] = useState('');
   const [departmentId, setDepartmentId] = useState('');
@@ -27,14 +31,20 @@ export default function AdminDoctors() {
   const loadData = async () => {
     try {
       setLoading(true);
-      const [docRes, deptRes] = await Promise.all([getDoctors(), getDepartments()]);
-      setDoctors(docRes.data);
-      setDepartments(deptRes.data);
-      if (deptRes.data.length > 0 && !departmentId) {
+      setError(null);
+      const [docRes, deptRes, hospRes] = await Promise.all([
+        getDoctors(),
+        getDepartments(),
+        getHospitals()
+      ]);
+      setDoctors(docRes.data || []);
+      setDepartments(deptRes.data || []);
+      setHospitals(hospRes.data || []);
+      if ((deptRes.data || []).length > 0 && !departmentId) {
         setDepartmentId(deptRes.data[0].id);
       }
     } catch (err) {
-      console.error(err);
+      setError(err.message || 'Failed to load physicians directory.');
     } finally {
       setLoading(false);
     }
@@ -69,24 +79,36 @@ export default function AdminDoctors() {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    const payload = {
-      name,
-      departmentId,
-      hospitalId: 'hosp-1',
-      qualification,
-      experience,
-      consultationFee: Number(consultationFee),
-      roomNumber,
-      avgConsultMinutes: Number(avgConsultMinutes)
-    };
+    try {
+      setSaving(true);
+      setError(null);
+      const matchedDept = departments.find((d) => d.id === departmentId);
+      const resolvedHospitalId =
+        matchedDept?.hospitalId || hospitals[0]?.id || editingDoc?.hospitalId;
 
-    if (editingDoc) {
-      await updateDoctor(editingDoc.id, payload);
-    } else {
-      await createDoctor(payload);
+      const payload = {
+        name,
+        departmentId,
+        hospitalId: resolvedHospitalId,
+        qualification,
+        experience,
+        consultationFee: Number(consultationFee),
+        roomNumber,
+        avgConsultMinutes: Number(avgConsultMinutes)
+      };
+
+      if (editingDoc) {
+        await updateDoctor(editingDoc.id, payload);
+      } else {
+        await createDoctor(payload);
+      }
+      setModalOpen(false);
+      await loadData();
+    } catch (err) {
+      setError(err.message || 'Failed to save doctor profile.');
+    } finally {
+      setSaving(false);
     }
-    setModalOpen(false);
-    loadData();
   };
 
   return (
@@ -108,6 +130,8 @@ export default function AdminDoctors() {
           Add Doctor
         </Button>
       </div>
+
+      {error && <ErrorBanner error={error} onRetry={loadData} />}
 
       {loading ? (
         <LoadingSpinner message="Loading physicians directory..." />
@@ -232,7 +256,7 @@ export default function AdminDoctors() {
             <Button size="sm" variant="outline" onClick={() => setModalOpen(false)}>
               Cancel
             </Button>
-            <Button size="sm" variant="primary" type="submit">
+            <Button size="sm" variant="primary" type="submit" isLoading={saving}>
               Save Doctor
             </Button>
           </div>

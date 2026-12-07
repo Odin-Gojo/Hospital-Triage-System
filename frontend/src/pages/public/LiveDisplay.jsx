@@ -1,9 +1,9 @@
 // frontend/src/pages/public/LiveDisplay.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { getAllActiveQueues } from '../../services/api/receptionApi';
-import TokenStub from '../../components/queue/TokenStub';
+import { getPublicLiveQueues } from '../../services/api/queueApi';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
+import ErrorBanner from '../../components/common/ErrorBanner';
 import realtime from '../../services/realtime';
 import { Tv, Maximize2, Minimize2, Radio, Clock, ShieldCheck, ArrowLeft } from 'lucide-react';
 
@@ -11,38 +11,58 @@ export default function LiveDisplay() {
   const { doctorId } = useParams();
   const [queues, setQueues] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [currentTime, setCurrentTime] = useState(new Date().toLocaleTimeString());
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  const fetchQueues = async () => {
+  const fetchQueues = useCallback(async () => {
     try {
-      const res = await getAllActiveQueues();
-      setQueues(res.data);
+      setError(null);
+      const res = await getPublicLiveQueues();
+      const all = res.data || [];
+      setQueues(doctorId ? all.filter((q) => q.doctor?.id === doctorId) : all);
     } catch (err) {
-      console.error('Failed to load active queues for live board', err);
+      setError(err.message || 'Failed to load live display.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [doctorId]);
 
   useEffect(() => {
     fetchQueues();
 
-    // Clock ticker
     const timer = setInterval(() => {
       setCurrentTime(new Date().toLocaleTimeString());
     }, 1000);
 
-    // Subscribe to realtime updates
-    const unsubGlobal = realtime.subscribeGlobal(() => {
-      fetchQueues();
-    });
+    return () => clearInterval(timer);
+  }, [fetchQueues]);
+
+  // Join public zero-PII live:<doctorId> socket rooms for displayed doctors
+  const doctorIdsKey = queues
+    .map((item) => item.doctor?.id)
+    .filter(Boolean)
+    .join(',');
+
+  useEffect(() => {
+    if (!doctorIdsKey) return undefined;
+    const unsubs = doctorIdsKey
+      .split(',')
+      .filter(Boolean)
+      .map((docId) =>
+        realtime.subscribeDoctor(
+          docId,
+          () => {
+            fetchQueues();
+          },
+          { mode: 'live' }
+        )
+      );
 
     return () => {
-      clearInterval(timer);
-      unsubGlobal();
+      unsubs.forEach((fn) => fn());
     };
-  }, []);
+  }, [doctorIdsKey, fetchQueues]);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -54,7 +74,6 @@ export default function LiveDisplay() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-white p-4 sm:p-8 flex flex-col justify-between text-left">
-      {/* Top Waiting Room Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-800">
         <div className="flex items-center gap-3">
           <Link to="/" className="text-slate-400 hover:text-white p-1 rounded-lg">
@@ -99,8 +118,8 @@ export default function LiveDisplay() {
         </div>
       </div>
 
-      {/* Main Queue Cards Display Grid */}
       <div className="my-8 flex-1">
+        {error && <ErrorBanner error={error} onRetry={fetchQueues} className="mb-6" />}
         {loading ? (
           <LoadingSpinner message="Connecting to hospital live queue feed..." />
         ) : (
@@ -108,7 +127,6 @@ export default function LiveDisplay() {
             {queues.map((item) => {
               const { doctor, department, queue, activeCalled, activeInRoom, waitingCount } = item;
               const currentToken = activeInRoom?.tokenNumber || activeCalled?.tokenNumber;
-              const isServing = Boolean(currentToken);
 
               return (
                 <div
@@ -139,7 +157,6 @@ export default function LiveDisplay() {
                     </div>
                   </div>
 
-                  {/* High Visibility Currently Serving Box */}
                   <div className="bg-slate-950/80 rounded-2xl p-5 border border-slate-800/80 text-center my-4">
                     <span className="text-[11px] font-mono uppercase font-bold tracking-widest text-slate-400 block mb-1">
                       NOW CALLING / IN CONSULTATION
@@ -164,7 +181,6 @@ export default function LiveDisplay() {
                     </span>
                   </div>
 
-                  {/* Waiting tokens footer */}
                   <div className="flex items-center justify-between text-xs pt-3 border-t border-slate-800 text-slate-400">
                     <span className="flex items-center gap-1.5 font-mono">
                       <Clock className="w-3.5 h-3.5 text-teal-400" />
@@ -181,7 +197,6 @@ export default function LiveDisplay() {
         )}
       </div>
 
-      {/* Public Footer Ticker */}
       <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 text-xs text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />

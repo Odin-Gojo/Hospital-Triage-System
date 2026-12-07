@@ -2,22 +2,24 @@
 import React, { useState, useEffect } from 'react';
 import { getAllActiveQueues } from '../../services/api/receptionApi';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
-import Badge from '../../components/common/Badge';
+import ErrorBanner from '../../components/common/ErrorBanner';
 import Button from '../../components/common/Button';
-import { Clock, RefreshCw, AlertCircle, Play, Pause } from 'lucide-react';
+import { RefreshCw, Play, Pause } from 'lucide-react';
 import { pauseQueue, resumeQueue } from '../../services/api/queueApi';
 
 export default function AdminQueues() {
   const [queues, setQueues] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   const fetchQueues = async () => {
     try {
       setLoading(true);
+      setError(null);
       const res = await getAllActiveQueues();
-      setQueues(res.data);
+      setQueues(res.data || []);
     } catch (err) {
-      console.error(err);
+      setError(err.message || 'Failed to load active queues.');
     } finally {
       setLoading(false);
     }
@@ -28,12 +30,17 @@ export default function AdminQueues() {
   }, []);
 
   const handleTogglePause = async (item) => {
-    if (item.queue.status === 'paused') {
-      await resumeQueue(item.doctor.id);
-    } else {
-      await pauseQueue(item.doctor.id, undefined, 'Admin operational pause');
+    try {
+      setError(null);
+      if (item.queue.status === 'paused') {
+        await resumeQueue(item.doctor.id);
+      } else {
+        await pauseQueue(item.doctor.id, undefined, 'Admin operational pause');
+      }
+      await fetchQueues();
+    } catch (err) {
+      setError(err.message || 'Unable to change queue status.');
     }
-    fetchQueues();
   };
 
   return (
@@ -47,7 +54,7 @@ export default function AdminQueues() {
             Hospital Queue Oversight
           </h1>
           <p className="text-xs text-slate-500">
-            Administrative monitoring and intervention across all OPD doctor queue lines.
+            Administrative monitoring across all OPD doctor queue lines.
           </p>
         </div>
 
@@ -55,6 +62,8 @@ export default function AdminQueues() {
           Refresh All Lines
         </Button>
       </div>
+
+      {error && <ErrorBanner error={error} onRetry={fetchQueues} />}
 
       {loading ? (
         <LoadingSpinner message="Loading active queue lines..." />

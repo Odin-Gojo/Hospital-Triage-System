@@ -13,13 +13,12 @@ import {
   Shield,
   Stethoscope,
   ClipboardList,
-  Menu,
-  X
+  Menu
 } from 'lucide-react';
 import Button from '../common/Button';
 
 export default function Navbar({ onToggleSidebar }) {
-  const { currentUser, role, logout, switchRole } = useAuth();
+  const { currentUser, role, logout, switchRole, isMockMode } = useAuth();
   const { unreadCount } = useNotifications();
   const navigate = useNavigate();
   const [showRoleMenu, setShowRoleMenu] = useState(false);
@@ -32,8 +31,9 @@ export default function Navbar({ onToggleSidebar }) {
     { key: 'admin', label: 'Admin (Hospital Ops)', icon: Shield, path: '/admin/dashboard' }
   ];
 
-  const handleRoleSwitch = (r) => {
-    switchRole(r.key);
+  const handleRoleSwitch = async (r) => {
+    if (!switchRole) return;
+    await switchRole(r.key);
     setShowRoleMenu(false);
     navigate(r.path);
   };
@@ -80,7 +80,7 @@ export default function Navbar({ onToggleSidebar }) {
             <Link to="/find-doctor" className="hover:text-teal-600 transition-colors flex items-center gap-1.5">
               <Search className="w-4 h-4 text-slate-400" /> Find Doctor
             </Link>
-            <Link to="/live-display/doc-1" className="hover:text-teal-600 transition-colors flex items-center gap-1.5">
+            <Link to="/live-display" className="hover:text-teal-600 transition-colors flex items-center gap-1.5">
               <Monitor className="w-4 h-4 text-slate-400" /> Public Live Board
             </Link>
             <Link to="/about" className="hover:text-teal-600 transition-colors">
@@ -91,54 +91,54 @@ export default function Navbar({ onToggleSidebar }) {
             </Link>
           </nav>
 
-          {/* Right: Quick Role Switcher + Notification Bell + Profile */}
+          {/* Right: Demo Role Switcher (mock mode only) + Notification Bell + Profile */}
           <div className="flex items-center gap-3">
-            {/* Interactive Demo Role Switcher Dropdown */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setShowRoleMenu(!showRoleMenu)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200/80 hover:bg-teal-100 transition-colors"
-                title="Switch active role for live demo"
-              >
-                <span className="w-2 h-2 rounded-full bg-teal-500 animate-pulse" />
-                <span className="uppercase tracking-wider">Role: {role || 'Guest'}</span>
-              </button>
+            {isMockMode && switchRole && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowRoleMenu(!showRoleMenu)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200/80 hover:bg-teal-100 transition-colors"
+                  title="Switch active role for live demo"
+                >
+                  <span className="w-2 h-2 rounded-full bg-teal-500 animate-pulse" />
+                  <span className="uppercase tracking-wider">Role: {role || 'Guest'}</span>
+                </button>
 
-              {showRoleMenu && (
-                <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-white shadow-xl border border-slate-100 p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
-                  <div className="px-3 py-2 border-b border-slate-100">
-                    <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      Switch Role (Demo Mode)
-                    </p>
+                {showRoleMenu && (
+                  <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-white shadow-xl border border-slate-100 p-2 z-50">
+                    <div className="px-3 py-2 border-b border-slate-100">
+                      <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                        Switch Role (Demo Mode)
+                      </p>
+                    </div>
+                    <div className="py-1">
+                      {roles.map((r) => {
+                        const Icon = r.icon;
+                        const isActive = role === r.key;
+                        return (
+                          <button
+                            key={r.key}
+                            type="button"
+                            onClick={() => handleRoleSwitch(r)}
+                            className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs rounded-xl font-medium transition-colors ${
+                              isActive
+                                ? 'bg-teal-50 text-teal-800 font-bold'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <Icon className={`w-4 h-4 ${isActive ? 'text-teal-600' : 'text-slate-400'}`} />
+                            <span className="flex-1 text-left">{r.label}</span>
+                            {isActive && <span className="text-[10px] text-teal-600">Active</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="py-1">
-                    {roles.map((r) => {
-                      const Icon = r.icon;
-                      const isActive = role === r.key;
-                      return (
-                        <button
-                          key={r.key}
-                          type="button"
-                          onClick={() => handleRoleSwitch(r)}
-                          className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs rounded-xl font-medium transition-colors ${
-                            isActive
-                              ? 'bg-teal-50 text-teal-800 font-bold'
-                              : 'text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          <Icon className={`w-4 h-4 ${isActive ? 'text-teal-600' : 'text-slate-400'}`} />
-                          <span className="flex-1 text-left">{r.label}</span>
-                          {isActive && <span className="text-[10px] text-teal-600">Active</span>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
-            {/* Notification Bell */}
             {currentUser && (
               <Link
                 to="/patient/notifications"
@@ -154,7 +154,6 @@ export default function Navbar({ onToggleSidebar }) {
               </Link>
             )}
 
-            {/* User Profile / Login Button */}
             {currentUser ? (
               <div className="relative">
                 <button
@@ -175,6 +174,7 @@ export default function Navbar({ onToggleSidebar }) {
                     <div className="px-3 py-2 border-b border-slate-100">
                       <p className="text-xs font-bold text-slate-900 truncate">{currentUser.name}</p>
                       <p className="text-[11px] text-slate-500 truncate">{currentUser.email}</p>
+                      <p className="text-[10px] font-mono uppercase text-teal-600 mt-0.5">{currentUser.role}</p>
                     </div>
                     <div className="py-1">
                       <button

@@ -154,10 +154,13 @@ export default function AppRoutes() {
             </PublicShell>
           }
         />
-        {/* Fallback route for live-display without a doctorId */}
         <Route
           path="/live-display"
-          element={<Navigate to="/live-display/doc-1" replace />}
+          element={
+            <PublicShell>
+              <LiveDisplay />
+            </PublicShell>
+          }
         />
         <Route
           path="/about"

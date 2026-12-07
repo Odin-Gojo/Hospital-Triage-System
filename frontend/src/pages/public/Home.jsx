@@ -3,9 +3,6 @@ import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
-  Activity,
-  Clock,
-  QrCode,
   ShieldCheck,
   Stethoscope,
   Users,
@@ -13,18 +10,26 @@ import {
   ArrowRight,
   Sparkles,
   Tv,
-  CheckCircle2,
   CalendarCheck
 } from 'lucide-react';
 import Button from '../../components/common/Button';
 
 export default function Home() {
-  const { switchRole } = useAuth();
+  const { currentUser, switchRole, isMockMode } = useAuth();
   const navigate = useNavigate();
 
-  const handleLaunchRole = (roleKey, path) => {
-    switchRole(roleKey);
-    navigate(path);
+  const handleLaunchRole = async (roleKey, path) => {
+    if (isMockMode && switchRole) {
+      await switchRole(roleKey);
+      navigate(path);
+      return;
+    }
+
+    if (currentUser?.role === roleKey) {
+      navigate(path);
+    } else {
+      navigate('/login');
+    }
   };
 
   return (
@@ -52,14 +57,13 @@ export default function Home() {
                 Book a Doctor Token
               </Button>
             </Link>
-            <Link to="/live-display/doc-1">
+            <Link to="/live-display">
               <Button size="lg" variant="secondary" icon={Tv} className="bg-white/10 hover:bg-white/20 text-white border-white/20">
                 Open Public Live Display
               </Button>
             </Link>
           </div>
 
-          {/* Micro metrics bar */}
           <div className="pt-6 border-t border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono">
             <div>
               <span className="text-slate-400 block uppercase">Average Wait</span>
@@ -75,23 +79,23 @@ export default function Home() {
             </div>
             <div>
               <span className="text-slate-400 block uppercase">Active Doctors</span>
-              <span className="text-teal-300 text-lg font-bold">4 Available</span>
+              <span className="text-teal-300 text-lg font-bold">5 Available</span>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Quick Interactive Role Launcher */}
+      {/* Role Portal Launcher */}
       <section className="space-y-6">
         <div>
           <span className="text-xs font-bold uppercase tracking-wider text-teal-600 font-mono">
-            LIVE DEMO DASHBOARDS
+            ROLE PORTALS
           </span>
           <h2 className="text-2xl sm:text-3xl font-bold font-display text-slate-900 mt-1">
-            Experience the System from Any Perspective
+            Access Your Hospital Workspace
           </h2>
           <p className="text-sm text-slate-500">
-            Click any role card below to immediately enter that portal with pre-loaded mock hospital data.
+            Select a workspace below to sign in and manage your clinical or patient flow.
           </p>
         </div>
 

@@ -1,5 +1,5 @@
 // frontend/src/pages/patient/Dashboard.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { getMyAppointments } from '../../services/api/appointmentApi';
@@ -8,42 +8,56 @@ import StatCard from '../../components/cards/StatCard';
 import Button from '../../components/common/Button';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import EmptyState from '../../components/common/EmptyState';
+import ErrorBanner from '../../components/common/ErrorBanner';
+import realtime from '../../services/realtime';
 import {
   Ticket,
   Clock,
   QrCode,
   Search,
   CheckCircle2,
-  Calendar,
-  ArrowRight,
-  Sparkles
+  Calendar
 } from 'lucide-react';
 
 export default function PatientDashboard() {
   const { currentUser } = useAuth();
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const loadData = useCallback(async () => {
+    if (!currentUser?.id) return;
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await getMyAppointments(currentUser.id);
+      setAppointments(res.data || []);
+    } catch (err) {
+      setError(err.message || 'Failed to load your appointments.');
+    } finally {
+      setLoading(false);
+    }
+  }, [currentUser?.id]);
 
   useEffect(() => {
-    async function loadData() {
-      if (!currentUser?.id) return;
-      try {
-        setLoading(true);
-        const res = await getMyAppointments(currentUser.id);
-        setAppointments(res.data);
-      } catch (err) {
-        console.error('Failed to load my appointments', err);
-      } finally {
-        setLoading(false);
-      }
-    }
     loadData();
-  }, [currentUser]);
+  }, [loadData]);
 
-  // Find active appointment for today (WAITING, CHECKED_IN, CALLED, IN_PROGRESS)
   const activeAppointment = appointments.find((a) =>
     ['WAITING', 'CHECKED_IN', 'CALLED', 'IN_PROGRESS'].includes(a.status)
   );
+
+  // Subscribe to real-time updates for active token's doctor so status updates without reload
+  useEffect(() => {
+    if (!activeAppointment?.doctorId) return undefined;
+    return realtime.subscribeDoctor(
+      activeAppointment.doctorId,
+      () => {
+        loadData();
+      },
+      { mode: 'doctor' }
+    );
+  }, [activeAppointment?.doctorId, loadData]);
 
   const pastAppointments = appointments.filter((a) =>
     ['COMPLETED', 'CANCELLED', 'NO_SHOW'].includes(a.status)
@@ -51,7 +65,6 @@ export default function PatientDashboard() {
 
   return (
     <div className="space-y-8 text-left">
-      {/* Welcome Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
           <span className="text-xs font-bold uppercase tracking-wider text-teal-600 font-mono">
@@ -74,11 +87,12 @@ export default function PatientDashboard() {
         </div>
       </div>
 
+      {error && <ErrorBanner error={error} onRetry={loadData} />}
+
       {loading ? (
         <LoadingSpinner message="Loading your queue status..." />
       ) : (
         <>
-          {/* Active Token Hero Banner */}
           {activeAppointment ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -127,7 +141,6 @@ export default function PatientDashboard() {
             </div>
           )}
 
-          {/* Quick Metrics */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
             <StatCard
               title="Active Tokens"
@@ -145,14 +158,13 @@ export default function PatientDashboard() {
             />
             <StatCard
               title="Preferred Hospital"
-              value="Metro General"
-              subtitle="Central Campus (NY)"
+              value={activeAppointment?.hospital?.name || 'Metro General'}
+              subtitle={activeAppointment?.hospital?.address || 'Central Campus'}
               icon={Calendar}
               color="violet"
             />
           </div>
 
-          {/* Recent Appointments Table */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold font-display uppercase tracking-wider text-slate-900">

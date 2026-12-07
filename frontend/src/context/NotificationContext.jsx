@@ -31,11 +31,15 @@ export function NotificationProvider({ children }) {
   }, []);
 
   const refreshNotifications = useCallback(async () => {
-    if (!currentUser?.id) return;
+    if (!currentUser?.id) {
+      setNotifications([]);
+      setUnreadCount(0);
+      return;
+    }
     try {
       const res = await getMyNotifications(currentUser.id);
-      setNotifications(res.data.notifications);
-      setUnreadCount(res.data.unreadCount);
+      setNotifications(res.data?.notifications || []);
+      setUnreadCount(res.data?.unreadCount || 0);
     } catch (err) {
       console.error('Failed to load notifications', err);
     }
@@ -54,11 +58,12 @@ export function NotificationProvider({ children }) {
         setNotifications((prev) => [payload.data, ...prev]);
         setUnreadCount((c) => c + 1);
 
-        // Trigger interactive toast alert
+        const isCallType =
+          payload.data.type === 'CALLED' || payload.data.type === 'QUEUE_ALERT';
         addToast({
           title: payload.data.title,
           message: payload.data.message,
-          type: payload.data.type === 'CALLED' ? 'called' : 'info'
+          type: isCallType ? 'called' : 'info'
         });
       }
     });

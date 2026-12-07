@@ -2,35 +2,46 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { getDoctorQueue } from '../../services/api/queueApi';
+import { USE_MOCK } from '../../services/api/httpClient';
 import Badge from '../../components/common/Badge';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import EmptyState from '../../components/common/EmptyState';
-import { History as HistoryIcon, Clock, CheckCircle2, Search } from 'lucide-react';
+import ErrorBanner from '../../components/common/ErrorBanner';
+import { History as HistoryIcon, Search } from 'lucide-react';
 import { formatDateTime } from '../../utils/formatTime';
 
 export default function DoctorHistory() {
   const { currentUser } = useAuth();
+  const doctorId = currentUser?.linkedDoctorId || (USE_MOCK ? 'doc-1' : null);
+
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [search, setSearch] = useState('');
 
   useEffect(() => {
     async function loadData() {
+      if (!doctorId) {
+        setError('No doctor profile linked to your account.');
+        setLoading(false);
+        return;
+      }
       try {
         setLoading(true);
-        const res = await getDoctorQueue(currentUser?.linkedDoctorId || 'doc-1');
+        setError(null);
+        const res = await getDoctorQueue(doctorId);
         const completed = (res.data.appointments || []).filter(
           (a) => a.status === 'COMPLETED'
         );
         setAppointments(completed);
       } catch (err) {
-        console.error('Failed to load past patients', err);
+        setError(err.message || 'Failed to load past patients');
       } finally {
         setLoading(false);
       }
     }
     loadData();
-  }, [currentUser]);
+  }, [doctorId]);
 
   const filtered = appointments.filter((a) =>
     (a.patientName || '').toLowerCase().includes(search.toLowerCase()) ||
@@ -63,6 +74,8 @@ export default function DoctorHistory() {
           />
         </div>
       </div>
+
+      {error && <ErrorBanner error={error} />}
 
       {loading ? (
         <LoadingSpinner message="Loading consultation logs..." />

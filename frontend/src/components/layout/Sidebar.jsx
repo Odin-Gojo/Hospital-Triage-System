@@ -2,11 +2,11 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useQueue } from '../../context/QueueContext';
 import {
   LayoutDashboard,
   Search,
   Clock,
-  QrCode,
   Bell,
   History,
   User,
@@ -26,13 +26,14 @@ import {
 
 export default function Sidebar({ isOpen, onClose }) {
   const { role, currentUser } = useAuth();
+  const { queueData } = useQueue();
+
+  const activeConsultId = queueData?.activeInRoom?.id || queueData?.activeCalled?.id;
 
   const navSections = {
     patient: [
       { to: '/patient/dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { to: '/find-doctor', label: 'Book Appointment', icon: Search },
-      { to: '/patient/queue/apt-104', label: 'Live Queue Tracker', icon: Clock },
-      { to: '/patient/qr/apt-104', label: 'My QR Token', icon: QrCode },
       { to: '/patient/notifications', label: 'Notifications', icon: Bell },
       { to: '/patient/history', label: 'Medical History', icon: History },
       { to: '/patient/profile', label: 'My Profile', icon: User }
@@ -40,7 +41,9 @@ export default function Sidebar({ isOpen, onClose }) {
     doctor: [
       { to: '/doctor/dashboard', label: 'Doctor Overview', icon: LayoutDashboard },
       { to: '/doctor/queue', label: "Today's Live Queue", icon: Clock },
-      { to: '/doctor/consultation/apt-103', label: 'Active Consultation', icon: Stethoscope },
+      ...(activeConsultId
+        ? [{ to: `/doctor/consultation/${activeConsultId}`, label: 'Active Consultation', icon: Stethoscope }]
+        : []),
       { to: '/doctor/schedule', label: 'OPD Schedule', icon: Calendar },
       { to: '/doctor/history', label: 'Past Patients', icon: History }
     ],
@@ -67,7 +70,6 @@ export default function Sidebar({ isOpen, onClose }) {
 
   return (
     <>
-      {/* Mobile backdrop */}
       {isOpen && (
         <div
           className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm lg:hidden"
@@ -120,7 +122,6 @@ export default function Sidebar({ isOpen, onClose }) {
           </div>
         </div>
 
-        {/* Bottom user status box */}
         <div className="p-4 border-t border-slate-100 bg-slate-50/50 m-3 rounded-2xl">
           <div className="flex items-center gap-2.5 text-left">
             <div className="w-8 h-8 rounded-xl bg-teal-600 text-white flex items-center justify-center font-bold text-xs">

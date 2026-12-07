@@ -40,29 +40,27 @@ export default function Notifications() {
       ) : (
         <div className="space-y-3">
           {notifications.map((n) => {
-            const isCalled = n.type === 'CALLED';
-            const isApproaching = n.type === 'APPROACHING_TURN';
+            const isCalled = n.type === 'CALLED' || n.type === 'QUEUE_ALERT';
+            const isApproaching = n.type === 'APPROACHING_TURN' || n.type === 'TURN_APPROACHING';
 
             return (
               <div
                 key={n.id}
                 onClick={() => !n.isRead && markAsRead(n.id)}
-                className={`p-4 rounded-2xl border transition-all duration-150 flex items-start gap-3.5 cursor-pointer ${
-                  !n.isRead
+                className={`p-4 rounded-2xl border transition-all duration-150 flex items-start gap-3.5 cursor-pointer ${!n.isRead
                     ? isCalled
                       ? 'bg-violet-50/70 border-violet-300 shadow-sm ring-1 ring-violet-300'
                       : 'bg-white border-teal-200 shadow-sm'
                     : 'bg-white/70 border-slate-200 opacity-80'
-                }`}
+                  }`}
               >
                 <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                    isCalled
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isCalled
                       ? 'bg-violet-600 text-white animate-bounce'
                       : isApproaching
-                      ? 'bg-amber-100 text-amber-700'
-                      : 'bg-teal-100 text-teal-700'
-                  }`}
+                        ? 'bg-amber-100 text-amber-700'
+                        : 'bg-teal-100 text-teal-700'
+                    }`}
                 >
                   {isCalled ? (
                     <BellRing className="w-5 h-5" />
@@ -96,5 +94,7 @@ export default function Notifications() {
         </div>
       )}
     </div>
+  );
+}
   );
 }

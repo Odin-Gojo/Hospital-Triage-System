@@ -2,24 +2,35 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { getDoctorSchedule, updateDoctorSchedule } from '../../services/api/doctorApi';
+import { USE_MOCK } from '../../services/api/httpClient';
 import Button from '../../components/common/Button';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
-import { Calendar, Clock, Save, CheckCircle2 } from 'lucide-react';
+import ErrorBanner from '../../components/common/ErrorBanner';
+import { Save, CheckCircle2 } from 'lucide-react';
 
 export default function DoctorSchedule() {
   const { currentUser } = useAuth();
+  const doctorId = currentUser?.linkedDoctorId || (USE_MOCK ? 'doc-1' : null);
+
   const [schedule, setSchedule] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState(null);
 
   const daysOfWeek = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   useEffect(() => {
     async function loadSch() {
+      if (!doctorId) {
+        setError('No doctor profile linked to your account.');
+        setLoading(false);
+        return;
+      }
       try {
         setLoading(true);
-        const res = await getDoctorSchedule(currentUser?.linkedDoctorId || 'doc-1');
+        setError(null);
+        const res = await getDoctorSchedule(doctorId);
         setSchedule(
           res.data || {
             days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
@@ -29,13 +40,13 @@ export default function DoctorSchedule() {
           }
         );
       } catch (err) {
-        console.error('Failed to load schedule', err);
+        setError(err.message || 'Failed to load schedule');
       } finally {
         setLoading(false);
       }
     }
     loadSch();
-  }, [currentUser]);
+  }, [doctorId]);
 
   const toggleDay = (day) => {
     setSchedule((prev) => {
@@ -47,19 +58,22 @@ export default function DoctorSchedule() {
   };
 
   const handleSave = async () => {
+    if (!doctorId) return;
     try {
       setSaving(true);
-      await updateDoctorSchedule(currentUser?.linkedDoctorId || 'doc-1', schedule);
+      setError(null);
+      await updateDoctorSchedule(doctorId, schedule);
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch (err) {
-      alert('Save failed');
+      setError(err.message || 'Failed to save schedule.');
     } finally {
       setSaving(false);
     }
   };
 
   if (loading) return <LoadingSpinner message="Loading your OPD weekly schedule..." />;
+  if (!schedule) return <ErrorBanner error={error || 'Schedule unavailable.'} />;
 
   return (
     <div className="max-w-3xl mx-auto py-6 text-left space-y-6">
@@ -86,6 +100,8 @@ export default function DoctorSchedule() {
           {saved ? 'Saved Successfully' : 'Save Schedule'}
         </Button>
       </div>
+
+      {error && <ErrorBanner error={error} />}
 
       <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-6">
         <div>

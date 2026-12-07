@@ -5,27 +5,30 @@ import QueueTable from '../../components/queue/QueueTable';
 import Button from '../../components/common/Button';
 import Badge from '../../components/common/Badge';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
+import ErrorBanner from '../../components/common/ErrorBanner';
 import Modal from '../../components/common/Modal';
 import {
   BellRing,
   FastForward,
   CheckCircle2,
   Play,
-  RotateCcw,
   Pause,
-  AlertTriangle,
-  Stethoscope
+  UserX
 } from 'lucide-react';
 
 export default function TodaysQueue() {
   const {
     queueData,
     loading,
+    actionLoading,
+    error,
+    loadQueue,
     callNext,
     skipPatient,
     recallPatient,
     startConsultation,
     completeConsultation,
+    markNoShow,
     pauseQueue,
     resumeQueue
   } = useQueue();
@@ -34,8 +37,16 @@ export default function TodaysQueue() {
   const [completeNotes, setCompleteNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  if (loading || !queueData) {
+  if (loading && !queueData) {
     return <LoadingSpinner message="Syncing doctor queue list..." />;
+  }
+
+  if (error && !queueData) {
+    return <ErrorBanner error={error} onRetry={() => loadQueue()} />;
+  }
+
+  if (!queueData) {
+    return <ErrorBanner message="No active doctor profile linked to this account." />;
   }
 
   const { doctor, queue, activeCalled, activeInRoom, appointments, waitingCount } = queueData;
@@ -43,11 +54,11 @@ export default function TodaysQueue() {
 
   const handleAction = async (actionType, appointmentId) => {
     if (actionType === 'start') {
-      await startConsultation(appointmentId);
+      await startConsultation(appointmentId, doctor.id);
     } else if (actionType === 'skip') {
-      await skipPatient(appointmentId);
+      await skipPatient(appointmentId, doctor.id);
     } else if (actionType === 'recall') {
-      await recallPatient(appointmentId);
+      await recallPatient(appointmentId, doctor.id);
     } else if (actionType === 'complete') {
       const apt = appointments.find((a) => a.id === appointmentId);
       setCompletingApt(apt);
@@ -59,10 +70,10 @@ export default function TodaysQueue() {
     if (!completingApt) return;
     try {
       setSubmitting(true);
-      await completeConsultation(completingApt.id, completeNotes);
+      await completeConsultation(completingApt.id, completeNotes, doctor.id);
       setCompletingApt(null);
-    } catch (err) {
-      alert(err.message || 'Complete consultation failed');
+    } catch {
+      // Toast already emitted by QueueContext
     } finally {
       setSubmitting(false);
     }
@@ -70,7 +81,6 @@ export default function TodaysQueue() {
 
   return (
     <div className="space-y-6 text-left">
-      {/* Top Console Command Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
           <span className="text-xs font-bold uppercase tracking-wider text-teal-600 font-mono">
@@ -90,6 +100,7 @@ export default function TodaysQueue() {
               size="sm"
               variant="warning"
               icon={Play}
+              disabled={actionLoading}
               onClick={() => resumeQueue(doctor.id)}
             >
               Resume Station
@@ -99,6 +110,7 @@ export default function TodaysQueue() {
               size="sm"
               variant="outline"
               icon={Pause}
+              disabled={actionLoading}
               onClick={() => pauseQueue(doctor.id, 'Doctor break')}
             >
               Pause Station
@@ -109,7 +121,8 @@ export default function TodaysQueue() {
             size="md"
             variant="call"
             icon={BellRing}
-            disabled={isPaused || waitingCount === 0}
+            isLoading={actionLoading}
+            disabled={isPaused || waitingCount === 0 || Boolean(activeCalled || activeInRoom) || actionLoading}
             onClick={() => callNext(doctor.id)}
           >
             Call Next Patient
@@ -117,7 +130,7 @@ export default function TodaysQueue() {
         </div>
       </div>
 
-      {/* Pinned Active Patient Panel (SH-G2) */}
+      {/* Pinned Active Patient Panel */}
       {(activeInRoom || activeCalled) && (
         <div
           className={`p-6 rounded-3xl border shadow-sm transition-all ${
@@ -150,14 +163,14 @@ export default function TodaysQueue() {
               </div>
             </div>
 
-            {/* 3 Prominent Primary Action Buttons (PRD §3, TICKETS SH-G2) */}
             <div className="flex items-center gap-2.5 flex-wrap">
               {activeCalled && (
                 <Button
                   variant="brand"
                   size="md"
                   icon={Play}
-                  onClick={() => startConsultation(activeCalled.id)}
+                  disabled={actionLoading}
+                  onClick={() => startConsultation(activeCalled.id, doctor.id)}
                 >
                   Start Consult
                 </Button>
@@ -168,6 +181,7 @@ export default function TodaysQueue() {
                   variant="primary"
                   size="md"
                   icon={CheckCircle2}
+                  disabled={actionLoading}
                   onClick={() => handleAction('complete', activeInRoom.id)}
                 >
                   Complete Consultation
@@ -175,25 +189,27 @@ export default function TodaysQueue() {
               )}
 
               {activeCalled && (
-                <Button
-                  variant="warning"
-                  size="md"
-                  icon={FastForward}
-                  onClick={() => skipPatient(activeCalled.id)}
-                >
-                  Skip Patient
-                </Button>
+                <>
+                  <Button
+                    variant="warning"
+                    size="md"
+                    icon={FastForward}
+                    disabled={actionLoading}
+                    onClick={() => skipPatient(activeCalled.id, doctor.id)}
+                  >
+                    Skip Patient
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="md"
+                    icon={UserX}
+                    disabled={actionLoading}
+                    onClick={() => markNoShow(activeCalled.id, doctor.id)}
+                  >
+                    No-Show
+                  </Button>
+                </>
               )}
-
-              <Button
-                variant="call"
-                size="md"
-                icon={BellRing}
-                disabled={isPaused}
-                onClick={() => callNext(doctor.id)}
-              >
-                Call Next In Line
-              </Button>
             </div>
           </div>
         </div>

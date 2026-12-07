@@ -1,13 +1,12 @@
 // frontend/src/pages/doctor/Dashboard.jsx
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
 import { useQueue } from '../../context/QueueContext';
 import StatCard from '../../components/cards/StatCard';
 import Button from '../../components/common/Button';
-import Badge from '../../components/common/Badge';
 import TokenStub from '../../components/queue/TokenStub';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
+import ErrorBanner from '../../components/common/ErrorBanner';
 import {
   Users,
   Clock,
@@ -21,10 +20,12 @@ import {
 } from 'lucide-react';
 
 export default function DoctorDashboard() {
-  const { currentUser } = useAuth();
   const {
     queueData,
     loading,
+    actionLoading,
+    error,
+    loadQueue,
     callNext,
     pauseQueue,
     resumeQueue,
@@ -33,8 +34,16 @@ export default function DoctorDashboard() {
     startConsultation
   } = useQueue();
 
-  if (loading || !queueData) {
+  if (loading && !queueData) {
     return <LoadingSpinner message="Loading doctor consultation queue..." />;
+  }
+
+  if (error && !queueData) {
+    return <ErrorBanner error={error} onRetry={() => loadQueue()} />;
+  }
+
+  if (!queueData) {
+    return <ErrorBanner message="No linked doctor queue found for this user account." />;
   }
 
   const { doctor, queue, activeCalled, activeInRoom, waitingCount, totalToday, completedToday } = queueData;
@@ -42,17 +51,16 @@ export default function DoctorDashboard() {
 
   return (
     <div className="space-y-8 text-left">
-      {/* Header with Quick Action Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
           <span className="text-xs font-bold uppercase tracking-wider text-teal-600 font-mono">
             PHYSICIAN OPD CONSOLE
           </span>
           <h1 className="text-2xl sm:text-3xl font-bold font-display text-slate-900 mt-0.5">
-            {doctor?.name || 'Dr. Robert Chen'}
+            {doctor?.name || 'Doctor Station'}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {doctor?.department?.name || 'Cardiology'} • {doctor?.roomNumber}
+            {doctor?.department?.name || 'OPD'} • {doctor?.roomNumber}
           </p>
         </div>
 
@@ -62,6 +70,7 @@ export default function DoctorDashboard() {
               size="sm"
               variant="warning"
               icon={Play}
+              disabled={actionLoading}
               onClick={() => resumeQueue(doctor.id)}
             >
               Resume Queue
@@ -71,6 +80,7 @@ export default function DoctorDashboard() {
               size="sm"
               variant="outline"
               icon={Pause}
+              disabled={actionLoading}
               onClick={() => pauseQueue(doctor.id, 'Doctor attending emergency round')}
             >
               Pause Queue
@@ -81,7 +91,8 @@ export default function DoctorDashboard() {
             size="md"
             variant="call"
             icon={BellRing}
-            disabled={isPaused}
+            isLoading={actionLoading}
+            disabled={isPaused || Boolean(activeCalled || activeInRoom) || actionLoading}
             onClick={() => callNext(doctor.id)}
           >
             Call Next Patient
@@ -156,7 +167,8 @@ export default function DoctorDashboard() {
                 <Button
                   variant="outline"
                   size="md"
-                  onClick={() => completeConsultation(activeInRoom.id, 'Consultation completed from dashboard.')}
+                  disabled={actionLoading}
+                  onClick={() => completeConsultation(activeInRoom.id, 'Consultation completed from dashboard.', doctor.id)}
                 >
                   Quick Complete
                 </Button>
@@ -183,7 +195,8 @@ export default function DoctorDashboard() {
                   variant="brand"
                   size="md"
                   icon={Play}
-                  onClick={() => startConsultation(activeCalled.id)}
+                  disabled={actionLoading}
+                  onClick={() => startConsultation(activeCalled.id, doctor.id)}
                 >
                   Start Consultation
                 </Button>
@@ -191,7 +204,8 @@ export default function DoctorDashboard() {
                   variant="warning"
                   size="md"
                   icon={FastForward}
-                  onClick={() => skipPatient(activeCalled.id)}
+                  disabled={actionLoading}
+                  onClick={() => skipPatient(activeCalled.id, doctor.id)}
                 >
                   Skip
                 </Button>
@@ -211,7 +225,8 @@ export default function DoctorDashboard() {
               variant="call"
               size="md"
               icon={BellRing}
-              disabled={isPaused || waitingCount === 0}
+              isLoading={actionLoading}
+              disabled={isPaused || waitingCount === 0 || actionLoading}
               onClick={() => callNext(doctor.id)}
             >
               Call Next Patient

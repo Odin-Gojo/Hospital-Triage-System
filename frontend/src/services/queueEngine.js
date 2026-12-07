@@ -2,20 +2,20 @@
 import { formatTimeRange } from '../utils/formatTime';
 
 /**
- * Valid status transitions graph per PRD §6.1 / SRS FR-B8:
+ * Valid status transitions graph per PRD §6.1 / SRS §3.3 / D4:
  * WAITING -> CHECKED_IN, CANCELLED
- * CHECKED_IN -> CALLED, CANCELLED
+ * CHECKED_IN -> CALLED, SKIPPED, CANCELLED, NO_SHOW
  * CALLED -> IN_PROGRESS, SKIPPED, NO_SHOW
  * IN_PROGRESS -> COMPLETED
- * SKIPPED -> CALLED (recall), CANCELLED
+ * SKIPPED -> CHECKED_IN (D4 recall re-enters checked-in pool), CANCELLED, NO_SHOW
  * Terminal statuses: COMPLETED, CANCELLED, NO_SHOW
  */
 export const VALID_TRANSITIONS = {
   WAITING: ['CHECKED_IN', 'CANCELLED'],
-  CHECKED_IN: ['CALLED', 'CANCELLED'],
+  CHECKED_IN: ['CALLED', 'SKIPPED', 'CANCELLED', 'NO_SHOW'],
   CALLED: ['IN_PROGRESS', 'SKIPPED', 'NO_SHOW'],
   IN_PROGRESS: ['COMPLETED'],
-  SKIPPED: ['CALLED', 'CANCELLED'],
+  SKIPPED: ['CHECKED_IN', 'CANCELLED', 'NO_SHOW'],
   COMPLETED: [],
   CANCELLED: [],
   NO_SHOW: []
@@ -38,8 +38,6 @@ export function estimateWait(doctorId, targetTokenNumber, store) {
     (a) => a.doctorId === doctorId && a.date === (store.date || a.date)
   );
 
-  // Active appointments ahead in the queue:
-  // Checked-in or called or in-progress tokens that are not yet completed
   const activeAhead = todayApts.filter((a) => {
     if (['COMPLETED', 'CANCELLED', 'NO_SHOW'].includes(a.status)) return false;
     if (a.tokenNumber >= targetTokenNumber) return false;
@@ -57,7 +55,6 @@ export function estimateWait(doctorId, targetTokenNumber, store) {
     };
   }
 
-  // Range calculation with variance: ±20% around average duration
   const minPerPatient = Math.max(3, Math.round(avgMinutes * 0.8));
   const maxPerPatient = Math.round(avgMinutes * 1.25);
 
@@ -87,7 +84,7 @@ export function assignNextToken(doctorId, date, patientId, store) {
 
   if (existingActive) {
     const error = new Error('You already have an active token for this doctor today.');
-    error.code = 'ACTIVE_TOKEN_EXISTS';
+    error.code = 'DUPLICATE_ACTIVE_TOKEN';
     error.existingToken = existingActive.tokenNumber;
     throw error;
   }
@@ -104,7 +101,6 @@ export function assignNextToken(doctorId, date, patientId, store) {
  * Selects the next eligible token for a doctor:
  * Priority 1: Priority tokens in CHECKED_IN status
  * Priority 2: Standard tokens in CHECKED_IN status (ordered by tokenNumber)
- * Priority 3: Any SKIPPED tokens marked for auto-recall (if none checked-in)
  */
 export function getNextEligibleAppointment(doctorId, date, store) {
   const doctorApts = (store.appointments || []).filter(
@@ -113,13 +109,11 @@ export function getNextEligibleAppointment(doctorId, date, store) {
 
   const checkedIn = doctorApts.filter((a) => a.status === 'CHECKED_IN');
 
-  // Check priority flag first
   const priorityCheckedIn = checkedIn.filter((a) => a.priority);
   if (priorityCheckedIn.length > 0) {
     return priorityCheckedIn.sort((a, b) => a.tokenNumber - b.tokenNumber)[0];
   }
 
-  // Normal checked in
   if (checkedIn.length > 0) {
     return checkedIn.sort((a, b) => a.tokenNumber - b.tokenNumber)[0];
   }

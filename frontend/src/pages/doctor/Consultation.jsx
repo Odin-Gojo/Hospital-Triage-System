@@ -7,7 +7,7 @@ import Button from '../../components/common/Button';
 import Badge from '../../components/common/Badge';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
-import { Stethoscope, CheckCircle2, User, FileText, ArrowLeft, Clock } from 'lucide-react';
+import { CheckCircle2, FileText, ArrowLeft } from 'lucide-react';
 
 export default function DoctorConsultation() {
   const { appointmentId } = useParams();
@@ -21,15 +21,21 @@ export default function DoctorConsultation() {
 
   useEffect(() => {
     async function loadApt() {
+      if (!appointmentId) {
+        setError('Missing appointment ID.');
+        setLoading(false);
+        return;
+      }
+
       try {
         setLoading(true);
-        const res = await getAppointmentById(appointmentId || 'apt-103');
+        setError(null);
+        const res = await getAppointmentById(appointmentId);
         setAppointment(res.data);
         setNotes(res.data.notes || '');
 
-        // If currently CALLED, transition to IN_PROGRESS automatically upon opening room
         if (res.data.status === 'CALLED') {
-          await startConsultation(res.data.id);
+          await startConsultation(res.data.id, res.data.doctorId);
           const updated = await getAppointmentById(res.data.id);
           setAppointment(updated.data);
         }
@@ -46,10 +52,11 @@ export default function DoctorConsultation() {
     if (!appointment) return;
     try {
       setSaving(true);
-      await completeConsultation(appointment.id, notes);
+      setError(null);
+      await completeConsultation(appointment.id, notes, appointment.doctorId);
       navigate('/doctor/queue');
     } catch (err) {
-      alert(err.message || 'Complete failed');
+      setError(err.message || 'Complete failed');
     } finally {
       setSaving(false);
     }

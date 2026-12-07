@@ -18,9 +18,15 @@ export default function QRToken() {
 
   useEffect(() => {
     async function loadApt() {
+      if (!appointmentId) {
+        setError('Missing appointment ID.');
+        setLoading(false);
+        return;
+      }
       try {
         setLoading(true);
-        const res = await getAppointmentById(appointmentId || 'apt-104');
+        setError(null);
+        const res = await getAppointmentById(appointmentId);
         setAppointment(res.data);
       } catch (err) {
         setError(err.message || 'Appointment not found');
@@ -47,7 +53,6 @@ export default function QRToken() {
         </Button>
       </div>
 
-      {/* Arm's Length Legible QR Ticket Card (SH-E3, FR-F10) */}
       <div className="bg-white rounded-3xl border border-slate-200 shadow-stub p-8 text-center space-y-6">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-xs font-bold font-mono uppercase">
@@ -55,14 +60,13 @@ export default function QRToken() {
             <span>OPD Digital Token</span>
           </div>
           <h2 className="text-xl font-bold font-display text-slate-900 mt-2">
-            Metro General Hospital
+            {appointment.hospital?.name || 'Metro General Hospital'}
           </h2>
           <p className="text-xs text-slate-500">
             {appointment.department?.name || 'Department'} • {appointment.doctor?.name}
           </p>
         </div>
 
-        {/* Large Monospace Token Number */}
         <div className="py-2">
           <span className="text-xs font-mono uppercase font-bold text-slate-400 block tracking-widest">
             YOUR TOKEN NUMBER
@@ -75,7 +79,6 @@ export default function QRToken() {
           </div>
         </div>
 
-        {/* High-Contrast Large QR Code (size 200px) */}
         <div className="p-4 bg-white rounded-2xl border-2 border-slate-200 inline-block shadow-sm">
           <QRCodeSVG
             value={qrData}

@@ -9,7 +9,7 @@ import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorBanner from '../../components/common/ErrorBanner';
 import Modal from '../../components/common/Modal';
 import { getTodayDateString } from '../../utils/formatTime';
-import { Calendar, Clock, Stethoscope, MapPin, CheckCircle2, AlertCircle } from 'lucide-react';
+import { MapPin, CheckCircle2 } from 'lucide-react';
 
 export default function BookToken() {
   const { doctorId } = useParams();
@@ -48,9 +48,15 @@ export default function BookToken() {
 
   useEffect(() => {
     async function loadDoc() {
+      if (!doctorId) {
+        setError('Missing doctor ID.');
+        setLoading(false);
+        return;
+      }
       try {
         setLoading(true);
-        const res = await getDoctorById(doctorId || 'doc-1');
+        setError(null);
+        const res = await getDoctorById(doctorId);
         setDoctor(res.data);
       } catch (err) {
         setError(err.message || 'Failed to load doctor profile');
@@ -87,11 +93,10 @@ export default function BookToken() {
   };
 
   if (loading) return <LoadingSpinner message="Loading doctor schedule..." />;
-  if (!doctor) return <ErrorBanner message="Doctor not found" />;
+  if (!doctor) return <ErrorBanner error={error || 'Doctor not found'} />;
 
   return (
     <div className="max-w-2xl mx-auto py-6 text-left space-y-6">
-      {/* Header */}
       <div>
         <span className="text-xs font-bold uppercase tracking-wider text-teal-600 font-mono">
           DIGITAL TOKEN BOOKING
@@ -135,9 +140,8 @@ export default function BookToken() {
           </label>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {[0, 1, 2].map((offset) => {
-              const d = new Date();
-              d.setDate(d.getDate() + offset);
-              const dateStr = d.toISOString().split('T')[0];
+              const d = new Date(Date.now() + offset * 24 * 60 * 60 * 1000);
+              const dateStr = getTodayDateString(d);
               const isToday = offset === 0;
               const isSelected = selectedDate === dateStr;
 
@@ -197,7 +201,6 @@ export default function BookToken() {
             </span>
           </div>
 
-          {/* Explicit Confirmation Trigger (FR-F5: No silent auto-book) */}
           <Button
             variant="primary"
             size="md"

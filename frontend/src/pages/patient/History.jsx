@@ -1,41 +1,43 @@
 // frontend/src/pages/patient/History.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { getMyAppointments, submitFeedback } from '../../services/api/appointmentApi';
-import TokenStub from '../../components/queue/TokenStub';
 import Badge from '../../components/common/Badge';
 import Button from '../../components/common/Button';
 import Modal from '../../components/common/Modal';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import EmptyState from '../../components/common/EmptyState';
-import { History as HistoryIcon, Star, MessageSquarePlus, CheckCircle2 } from 'lucide-react';
-import { formatDateTime } from '../../utils/formatTime';
+import ErrorBanner from '../../components/common/ErrorBanner';
+import { History as HistoryIcon, Star, MessageSquarePlus } from 'lucide-react';
 
 export default function PatientHistory() {
   const { currentUser } = useAuth();
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   const [feedbackApt, setFeedbackApt] = useState(null);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
 
-  useEffect(() => {
-    async function loadData() {
-      if (!currentUser?.id) return;
-      try {
-        setLoading(true);
-        const res = await getMyAppointments(currentUser.id);
-        setAppointments(res.data);
-      } catch (err) {
-        console.error('Failed to load history', err);
-      } finally {
-        setLoading(false);
-      }
+  const loadData = useCallback(async () => {
+    if (!currentUser?.id) return;
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await getMyAppointments(currentUser.id);
+      setAppointments(res.data || []);
+    } catch (err) {
+      setError(err.message || 'Failed to load appointment history.');
+    } finally {
+      setLoading(false);
     }
+  }, [currentUser?.id]);
+
+  useEffect(() => {
     loadData();
-  }, [currentUser]);
+  }, [loadData]);
 
   const handleOpenFeedback = (apt) => {
     setFeedbackApt(apt);
@@ -54,10 +56,10 @@ export default function PatientHistory() {
         comment,
         patientId: currentUser?.id
       });
-      alert('Thank you! Your feedback has been recorded.');
       setFeedbackApt(null);
     } catch (err) {
-      alert(err.message || 'Failed to submit feedback');
+      setError(err.message || 'Failed to submit feedback');
+      setFeedbackApt(null);
     } finally {
       setSubmittingFeedback(false);
     }
@@ -76,6 +78,8 @@ export default function PatientHistory() {
           Review your previous doctor visits, token statuses, and leave doctor feedback.
         </p>
       </div>
+
+      {error && <ErrorBanner error={error} onRetry={loadData} />}
 
       {loading ? (
         <LoadingSpinner message="Loading your consultation records..." />
@@ -124,7 +128,6 @@ export default function PatientHistory() {
                 </div>
               </div>
 
-              {/* Feedback CTA if appointment is COMPLETED (SH-F4) */}
               {apt.status === 'COMPLETED' && (
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
                   <span className="text-xs text-slate-500">How was your consultation experience?</span>
@@ -143,7 +146,6 @@ export default function PatientHistory() {
         </div>
       )}
 
-      {/* Feedback Modal */}
       <Modal
         isOpen={Boolean(feedbackApt)}
         onClose={() => setFeedbackApt(null)}
